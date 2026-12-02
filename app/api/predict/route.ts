@@ -7,7 +7,7 @@ import type { StockArtifact } from "@/lib/types";
 
 /**
  * Serves the precomputed experiment artifacts produced by
- * scripts/train-models.mjs. Static imports keep the JSON in the serverless
+ * ml/run.py (PyTorch). Static imports keep the JSON in the serverless
  * bundle, so this works on Vercel with no filesystem access.
  */
 const RESULTS: Record<string, StockArtifact> = {

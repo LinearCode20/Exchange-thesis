@@ -1,0 +1,4 @@
+# Raw earnings-call transcripts are only needed for training, not for the website.
+data/transcripts/*/
+# Python cache and tests are not part of the deployed site.
+ml/__pycache__/

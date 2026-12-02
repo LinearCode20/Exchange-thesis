@@ -5,6 +5,7 @@ import { Card, CardTitle, MODEL_COLORS, MODEL_LABELS, fmtDate, fmtInt, money } f
 import { FutureChart, HistoryPredictionChart, TestSetChart } from "./charts";
 import { MetricsTableCard, PredictionTable, PredictionTableCard } from "./tables";
 import { InfoIcon } from "./icons";
+import TrackingCard from "./TrackingCard";
 
 /* ------------------------------- Data Info ------------------------------ */
 
@@ -237,9 +238,8 @@ export function ModelsTab({ data }: { data: StockArtifact }) {
           ))}
         </div>
         <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
-          Implemented from scratch in TypeScript (BPTT verified against finite differences to &lt;1e-7
-          relative error) — see scripts/train-models.mjs. Results are precomputed and served as static
-          artifacts, so the dashboard is fully reproducible.
+          Implemented in Python with PyTorch (ml/models.py, ml/pipeline.py). Results are precomputed and
+          served as static artifacts, so the dashboard is fully reproducible.
         </p>
       </Card>
     </div>
@@ -252,6 +252,7 @@ export function PredictionsTab({ data }: { data: StockArtifact }) {
   return (
     <div className="space-y-4">
       <FutureChart data={data} height="h-96" />
+      <TrackingCard key={data.symbol} symbol={data.symbol} />
       <Card>
         <CardTitle>{data.config.horizon} Days Prediction Table (Full)</CardTitle>
         <div className="mt-3">
@@ -379,9 +380,8 @@ export function AboutTab() {
             R²) → generate the 60-trading-day forecast iteratively.
           </p>
           <p>
-            Training runs offline via <code>npm run train</code> (scripts/train-models.mjs — pure
-            TypeScript, no Python or ML libraries required); the dashboard serves the resulting artifacts,
-            so every number shown is reproducible.
+            Training runs offline via <code>npm run train</code> (ml/run.py — Python with PyTorch); the
+            dashboard serves the resulting artifacts, so every number shown is reproducible.
           </p>
           <p>
             Tech stack: Next.js (App Router), React, Tailwind CSS, Recharts, and a Yahoo Finance data

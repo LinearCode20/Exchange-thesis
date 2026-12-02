@@ -44,6 +44,4 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# python backend
-backend/.venv/
 __pycache__/

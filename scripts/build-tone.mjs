@@ -4,7 +4,7 @@
  *   data/transcripts/<SYMBOL>.tone.json
  *   [{ quarter, year, callDate, dateSource, tone, uncertainty, words }]
  *
- * Missing or empty quarters are simply left out; train-models.mjs treats
+ * Missing or empty quarters are simply left out; ml/pipeline.py treats
  * "no call yet" as tone = 0 (neutral). Coverage is printed so you can see it.
  *
  * Usage: node scripts/build-tone.mjs

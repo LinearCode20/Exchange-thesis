@@ -36,7 +36,7 @@ export interface SplitInfo {
 }
 
 /**
- * Precomputed experiment artifact produced by scripts/train-models.mjs and
+ * Precomputed experiment artifact produced by ml/run.py and
  * served by /api/predict. One JSON file per stock in data/results/.
  */
 /** Feature set the primary results were trained on. */

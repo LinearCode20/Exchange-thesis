@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,8 @@ from config import Config  # noqa: E402
 from data import build_features, daily_tone  # noqa: E402
 from metrics import evaluate  # noqa: E402
 from models import RecurrentRegressor  # noqa: E402
+from market_calendar import is_trading_day, market_holidays  # noqa: E402
+from track import add_snapshot, fill_actuals, is_final  # noqa: E402
 from pipeline import forecast, make_windows, next_trading_dates, train_one  # noqa: E402
 
 
@@ -81,6 +84,30 @@ class TestModelsAndForecast(unittest.TestCase):
         # 2024-01-05 is a Friday: the next 3 trading days are Mon 8, Tue 9, Wed 10.
         self.assertEqual(next_trading_dates("2024-01-05", 3), ["2024-01-08", "2024-01-09", "2024-01-10"])
 
+    def test_next_trading_dates_skip_market_holidays(self):
+        # Wed 2026-12-23 → Thu 24, (Fri 25 Christmas), Mon 28, Tue 29, Wed 30, Thu 31, (Fri Jan 1), Mon Jan 4.
+        self.assertEqual(
+            next_trading_dates("2026-12-23", 6),
+            ["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-04"],
+        )
+
+
+class TestMarketCalendar(unittest.TestCase):
+    def test_published_nyse_holidays(self):
+        expected = {
+            2025: ["01-01", "01-20", "02-17", "04-18", "05-26", "06-19", "07-04", "09-01", "11-27", "12-25"],
+            2026: ["01-01", "01-19", "02-16", "04-03", "05-25", "06-19", "07-03", "09-07", "11-26", "12-25"],
+            2027: ["01-01", "01-18", "02-15", "03-26", "05-31", "06-18", "07-05", "09-06", "11-25", "12-24"],
+        }
+        for year, days in expected.items():
+            got = sorted(d.strftime("%m-%d") for d in market_holidays(year))
+            self.assertEqual(got, days, year)
+
+    def test_saturday_new_year_is_not_observed_in_previous_year(self):
+        # 2022-01-01 was a Saturday: no holiday on Fri 2021-12-31.
+        self.assertTrue(is_trading_day(date(2021, 12, 31)))
+        self.assertNotIn(date(2021, 12, 31), market_holidays(2021))
+
 
 class TestMetrics(unittest.TestCase):
     def test_perfect_prediction(self):
@@ -96,3 +123,44 @@ class TestMetrics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTracking(unittest.TestCase):
+    def test_todays_close_is_not_final_during_market_hours(self):
+        # 2026-12-03 15:00 UTC = 10:00 New York: today's bar is still the live price.
+        now = datetime(2026, 12, 3, 15, 0, tzinfo=timezone.utc)
+        self.assertTrue(is_final("2026-12-02", now))
+        self.assertFalse(is_final("2026-12-03", now))
+        # 22:00 UTC = 17:00 New York: the close is final.
+        self.assertTrue(is_final("2026-12-03", datetime(2026, 12, 3, 22, 0, tzinfo=timezone.utc)))
+
+    @staticmethod
+    def _artifact(end, value):
+        return {
+            "dataPeriod": {"end": end},
+            "features": "price+transcript",
+            "future": {"dates": ["2026-12-03"], "srnn": [value], "gru": [value], "lstm": [value]},
+        }
+
+    def test_snapshot_replaced_only_for_same_data_end_date(self):
+        tracking = {"snapshots": []}
+        add_snapshot(tracking, self._artifact("2026-12-01", 1.0))
+        add_snapshot(tracking, self._artifact("2026-12-02", 2.0))
+        add_snapshot(tracking, self._artifact("2026-12-02", 3.0))  # retrained on the same data
+        self.assertEqual([s["madeOn"] for s in tracking["snapshots"]], ["2026-12-01", "2026-12-02"])
+        self.assertEqual(tracking["snapshots"][0]["forecast"][0]["predicted"]["gru"], 1.0)  # untouched
+        self.assertEqual(tracking["snapshots"][1]["forecast"][0]["predicted"]["gru"], 3.0)  # replaced
+
+    def test_stored_actual_kept_when_outside_fetched_range(self):
+        snapshot = {
+            "forecast": [
+                {"date": "2026-01-02", "predicted": {"srnn": 10.0, "gru": 10.0, "lstm": 10.0}},
+                {"date": "2026-01-05", "predicted": {"srnn": 10.0, "gru": 10.0, "lstm": 10.0}},
+            ],
+            "rows": [{"date": "2026-01-02", "actual": 11.0}],
+        }
+        fill_actuals(snapshot, {})  # Yahoo no longer returns these dates
+        self.assertEqual(snapshot["rows"][0]["actual"], 11.0)
+        self.assertEqual(snapshot["rows"][0]["errors"]["gru"]["error"], -1.0)
+        self.assertIsNone(snapshot["rows"][1]["actual"])
+        self.assertEqual(snapshot["evaluatedDays"], 1)

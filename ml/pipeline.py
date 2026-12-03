@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import copy
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import numpy as np
 import torch
 import torch.nn as nn
 
 from config import Config, MODEL_SEED_OFFSET
+from market_calendar import next_trading_days
 from data import build_features, build_series, daily_tone, fetch_ten_year_chart, load_calls
 from metrics import evaluate, persistence
 from models import RecurrentRegressor
@@ -27,14 +28,9 @@ MODEL_KINDS = ("srnn", "gru", "lstm")
 
 
 def next_trading_dates(last_day: str, n: int) -> list[str]:
-    """The next n weekdays after last_day (no holiday calendar, same as the JS trainer)."""
-    out: list[str] = []
-    day = datetime.strptime(last_day, "%Y-%m-%d").date()
-    while len(out) < n:
-        day += timedelta(days=1)
-        if day.weekday() < 5:
-            out.append(day.isoformat())
-    return out
+    """The next n US market trading days after last_day (weekends and market holidays skipped)."""
+    start = datetime.strptime(last_day, "%Y-%m-%d").date()
+    return [d.isoformat() for d in next_trading_days(start, n)]
 
 
 def make_windows(features: np.ndarray, targets_idx: range, window: int) -> tuple[np.ndarray, np.ndarray]:

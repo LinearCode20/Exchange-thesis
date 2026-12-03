@@ -4,15 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar, { type TabKey } from "@/components/dashboard/Sidebar";
 import KpiRow from "@/components/dashboard/KpiRow";
 import DataAudioCard from "@/components/dashboard/DataAudioCard";
-import { HistoryPredictionChart, FutureChart } from "@/components/dashboard/charts";
+import { ALL_MODELS, HistoryPredictionChart, FutureChart } from "@/components/dashboard/charts";
 import { MetricsTableCard, PredictionTableCard } from "@/components/dashboard/tables";
 import { AboutTab, DataInfoTab, ModelsTab, PredictionsTab, ResultsTab } from "@/components/dashboard/tabs";
-import { Card } from "@/components/dashboard/ui";
+import { Card, MODEL_LABELS } from "@/components/dashboard/ui";
 import { ChevronDownIcon, InfoIcon, LogoMark, RefreshIcon } from "@/components/dashboard/icons";
 import { classifySentiment } from "@/lib/sentiment";
 import type {
   DatasetIndex,
   EarningsResponse,
+  ModelKey,
   QuoteResponse,
   StockArtifact,
 } from "@/lib/types";
@@ -92,6 +93,8 @@ function SelectCard({
 export default function Home() {
   const [symbol, setSymbol] = useState("AAPL");
   const [periodKey, setPeriodKey] = useState("10y");
+  const [modelKey, setModelKey] = useState<"all" | ModelKey>("all");
+  const models = useMemo<ModelKey[]>(() => (modelKey === "all" ? ALL_MODELS : [modelKey]), [modelKey]);
   const [tab, setTab] = useState<TabKey>("overview");
 
   const [data, setData] = useState<StockArtifact | null>(null);
@@ -175,6 +178,14 @@ export default function Home() {
               </option>
             ))}
           </SelectCard>
+          <SelectCard label="Select Model" value={modelKey} onChange={(v) => setModelKey(v as "all" | ModelKey)}>
+            <option value="all">All models (compare)</option>
+            {ALL_MODELS.map((m) => (
+              <option key={m} value={m}>
+                {MODEL_LABELS[m]}
+              </option>
+            ))}
+          </SelectCard>
           {data && (
             <SelectCard label="Data Period" value={periodKey} onChange={setPeriodKey}>
               {PERIOD_DAYS.map((p) => {
@@ -234,14 +245,14 @@ export default function Home() {
                   <KpiRow data={data} audioFiles={audio?.files ?? null} />
                   <section className="grid gap-4 xl:grid-cols-3">
                     <div className="xl:col-span-2">
-                      <HistoryPredictionChart data={data} days={period.days} />
+                      <HistoryPredictionChart data={data} days={period.days} models={models} />
                     </div>
-                    <FutureChart data={data} />
+                    <FutureChart data={data} models={models} />
                   </section>
                   <section className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     <MetricsTableCard metrics={data.metrics} />
                     <DataAudioCard data={data} audio={audio} />
-                    <PredictionTableCard data={data} />
+                    <PredictionTableCard data={data} models={models} />
                   </section>
                   <div
                     className="flex items-start gap-3 rounded-xl p-4 text-sm"
@@ -258,8 +269,8 @@ export default function Home() {
               )}
               {tab === "data" && <DataInfoTab data={data} index={index} quote={quote} />}
               {tab === "models" && <ModelsTab data={data} />}
-              {tab === "predictions" && <PredictionsTab data={data} />}
-              {tab === "results" && <ResultsTab data={data} index={index} />}
+              {tab === "predictions" && <PredictionsTab data={data} models={models} />}
+              {tab === "results" && <ResultsTab data={data} index={index} models={models} />}
               {tab === "about" && <AboutTab />}
             </>
           )}

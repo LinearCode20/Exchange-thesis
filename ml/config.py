@@ -27,6 +27,7 @@ class Config:
             "batch": self.batch,
             "lr": self.lr,
             "splitPct": self.split_pct,
+            "valPct": self.val_pct,
             "clipNorm": self.clip_norm,
             "seed": self.seed,
         }

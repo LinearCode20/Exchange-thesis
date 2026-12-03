@@ -5,8 +5,10 @@ Examples (run from the project root):
     python ml/run.py --stock AAPL --epochs 2  # quick smoke test
     python ml/run.py --features price         # price-only run only
 
-Output goes to data/results-python/ by default, so the dashboard keeps reading
-data/results/ (the JavaScript output) until the Python results are reviewed."""
+Output goes to data/results/ by default, which is what the dashboard reads
+(/api/predict, /api/dataset-index) and what ml/track.py snapshots from.
+The archived JavaScript results live in data/results-js-archive/ and are not used.
+Pass --out-dir to write an experimental run somewhere else without touching the dashboard."""
 
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from config import DEFAULT, FEATURE_SETS, STOCKS  # noqa: E402
 from pipeline import MODEL_KINDS, train_stock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "data" / "results-python"
+DEFAULT_OUT = ROOT / "data" / "results"
 
 
 def parse_args(argv=None):
@@ -84,6 +86,7 @@ def main(argv=None) -> int:
             "features": artifact["features"],
             "metrics": artifact["metrics"],
             "metricsPriceOnly": artifact["metricsPriceOnly"],
+            "persistence": artifact["persistence"],  # baseline, same test segment as metrics
             "stats": artifact["stats"],
             "generatedAt": artifact["generatedAt"],
         })

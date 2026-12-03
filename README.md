@@ -13,7 +13,7 @@ day's close and a 60-trading-day path. The dashboard is **Next.js + React + Tail
 
 - **What it shows:** 10 years of price history, model predictions (next day, and a 60-day path), a
   predicted-vs-actual tracker, metrics, and an ablation that asks whether the earnings-call tone helps.
-- **Training:** Python (`ml/`) with PyTorch. Chronological split 70 / 10 / 20 (train / validation /
+- **Training:** Python (`ml/`) with PyTorch. Chronological split 72 / 8 / 20 (train / validation /
   test). The validation part is only used to pick the best epoch.
 - **Dashboard data:** the Python results in `data/results/` (committed). The earlier JavaScript
   results are kept in `data/results-js-archive/` for comparison.
@@ -46,9 +46,17 @@ No key is needed to run the dashboard. The trained results are committed in `dat
 | `npm run build-tone` | Scores transcripts into one tone number per call and prints coverage | cached transcripts |
 | `npm run train` | Runs `build-tone`, then trains all four stocks in Python (`ml/run.py`), about 15–20 min | Python 3 with PyTorch, Yahoo access |
 | `npm run test:ml` | Runs the Python unit tests (leakage rules, model shapes, metrics) | Python 3 with PyTorch |
-| `python ml/track.py` | Saves the latest forecast as a snapshot and fills in actual prices as they become known | Yahoo access |
+| `npm run track` | Runs `ml/track.py`: saves the latest forecast as a snapshot and fills in actual prices as they become known | Yahoo access |
 
-Install the Python dependencies once: `python -m pip install -r ml/requirements.txt`.
+Install the Python dependencies once, into a project virtual environment (`.venv/`, git-ignored):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r ml/requirements.txt      # Windows: .venv\Scripts\pip install -r ml/requirements.txt
+```
+
+The Python npm scripts (`train`, `track`, `test:ml`) run through `scripts/py.mjs`, which uses
+`.venv` when it exists and falls back to `python3` / `python` otherwise.
 
 Before `npm run train`, commit the current `data/results/` (it is overwritten). Train only when the
 transcript coverage is high, because a quarter without a transcript counts as a neutral tone.
@@ -109,7 +117,8 @@ run as the primary result, and the price-only run as the ablation.
 
 **Protocol (identical for all models):**
 
-- **Split (chronological):** train 70%, validation 10% (the last part of the train segment), test 20%.
+- **Split (chronological):** 80% train segment / 20% test. The last 10% of the train segment is held
+  out as validation, so the effective split is train 72%, validation 8%, test 20%.
   The test segment is never used for training or model selection.
 - **Scaling:** MinMax fitted on the train segment only.
 - **Window:** 60 trading days → next day's close.
@@ -118,7 +127,8 @@ run as the primary result, and the price-only run as the ablation.
 - **Evaluation:** RMSE, MAE, MAPE (%) and R² on the test segment, in real prices.
 - **Forecast:** 60 trading days, generated iteratively. Each predicted close is appended to the window.
   Only values known on the prediction date are used.
-- **Baseline:** PERSIST (tomorrow = today) is reported next to the models.
+- **Baseline:** the persistence baseline (PERSIST, "tomorrow = today") is reported next to the models.
+  See [Persistence baseline](#persistence-baseline).
 
 The leakage rules are checked by unit tests (`npm run test:ml`): the tone only applies after its call,
 the scaler ignores future prices, and a window never contains its own target day.
@@ -127,17 +137,39 @@ the scaler ignores future prices, and a window never contains its own target day
 
 ### Primary: Python models, price + tone (test set, R²)
 
-Data: 2016-12 → 2026-12 (test segment: 2024-11 → 2026-12, 503 days).
+Results generated 2026-12-03 (PyTorch 2.8.0, seed 42). Data: 2016-12-05 → 2026-12-02
+(2,512 trading days; test segment: 2024-11-29 → 2026-12-02, 503 days, identical for every model).
 
 | Stock | SRNN | GRU | LSTM | PERSIST |
 | --- | --- | --- | --- | --- |
-| AAPL | 0.694 | 0.776 | 0.526 | 0.990 |
-| MSFT | 0.874 | 0.880 | 0.794 | 0.976 |
-| NVDA | 0.169 | 0.775 | −0.185 | 0.979 |
-| TSLA | 0.896 | 0.906 | 0.871 | 0.951 |
+| AAPL | 0.738 | 0.781 | 0.561 | 0.990 |
+| MSFT | 0.877 | 0.861 | 0.774 | 0.976 |
+| NVDA | 0.221 | 0.756 | −0.134 | 0.979 |
+| TSLA | 0.880 | 0.910 | 0.837 | 0.951 |
 
-Ablation (same models, price only): AAPL 0.749 / 0.807 / 0.871, MSFT 0.884 / 0.906 / 0.921,
-NVDA 0.431 / 0.726 / 0.701, TSLA 0.880 / 0.909 / 0.880 (SRNN / GRU / LSTM).
+Ablation (same models, price only): AAPL 0.706 / 0.801 / 0.858, MSFT 0.880 / 0.896 / 0.920,
+NVDA 0.470 / 0.713 / 0.693, TSLA 0.892 / 0.915 / 0.872 (SRNN / GRU / LSTM).
+
+### Persistence baseline
+
+The **persistence baseline** ("tomorrow = today") predicts each test day's close as the previous day's
+actual close. It has no parameters and is not trained; it is the simplest possible forecast, and a
+model is only useful if it beats it. It is computed in `ml/metrics.py` (`persistence`) on **exactly the
+same test segment** (2024-11-29 → 2026-12-02, 503 days) and with the same metric function as SRNN,
+GRU and LSTM, and stored as `persistence` in `data/results/<SYMBOL>.json` and `_index.json`.
+
+| Stock | RMSE | MAE | MAPE (%) | R² | GRU RMSE (for comparison) | GRU MAPE (%) |
+| --- | --- | --- | --- | --- | --- | --- |
+| AAPL | 4.53 | 3.14 | 1.22 | 0.990 | 20.88 | 5.41 |
+| MSFT | 8.09 | 5.54 | 1.24 | 0.976 | 19.54 | 3.37 |
+| NVDA | 4.99 | 3.57 | 2.14 | 0.979 | 17.17 | 7.49 |
+| TSLA | 12.61 | 9.59 | 2.64 | 0.951 | 17.13 | 3.61 |
+
+The baseline beats every neural network on every metric and every stock. The dashboard shows it in the
+**Results** tab as a separate, grey, hatched entry labelled *Persistence Baseline (Tomorrow = Today)*:
+a reference row in the metrics table, a separate bar in the comparison chart and a separate column in
+the per-stock table. It is not one of the neural networks, so it is not in the model selector and is
+never marked as the "best model".
 
 ### Earlier JavaScript models (archived in `data/results-js-archive/`, price + tone)
 
@@ -167,16 +199,38 @@ implementation details (weight initialization and training details), which were 
   tone and the next day's return is 0.16 (160 calls) and 0.07 over three days. Per stock it ranges from
   −0.13 (AAPL) to +0.24 (MSFT). This is weak and inconsistent, and it is not in the repository.
 
+## Dashboard features
+
+- **Selectors (header):** stock, model (*All models* to compare, or SRNN / GRU / LSTM on its own) and
+  history period (10 / 5 / 3 / 1 years; 10 years is the maximum). The model selector filters every chart
+  and prediction table; the metrics tables always list all three models so they can be compared.
+- **Overview:** price history plus the 60-day forecast, the forecast on its own, metrics and a sample of
+  the prediction table.
+- **Predictions:** full 60-day table and the predicted-vs-actual tracker (below).
+- **Results:** metrics table and comparison bar chart (R², RMSE, MAE, MAPE) for SRNN, GRU, LSTM and,
+  kept visually separate, the persistence baseline; the tone ablation; the one-step-ahead test-set
+  chart; and R² per stock including the baseline. All on the same test period.
+
 ## Predicted vs actual (tracking)
 
-- Each training run's 60-day forecast is saved once as a **snapshot** in `data/tracking/<SYMBOL>.json`,
-  keyed by the last date of the training data.
-- `python ml/track.py` fetches the real closes from Yahoo and fills in the actual price for every
-  forecast day that has already happened. It also stores the error (predicted − actual) and the % error.
-- Days without an actual price show **Pending**. The Predictions tab shows a chart and a table with
-  predicted, actual and the GRU error.
-- **Limitation:** on Vercel the files cannot be updated at run time. Run `track.py` locally, commit the
-  updated `data/tracking/` files, and deploy.
+- Each training run's 60-day forecast is saved as a **snapshot** in `data/tracking/<SYMBOL>.json`, keyed
+  by the last date of the training data. Retraining on the same data replaces that snapshot; snapshots
+  for earlier dates are kept, so older forecasts can still be checked.
+- Forecast dates are real **US market trading days**: weekends and NYSE holidays are skipped
+  (`ml/market_calendar.py`; checked against 10 years of Yahoo trading dates). One-off closures, such as
+  national days of mourning, cannot be known in advance.
+- `npm run track` (`ml/track.py`) fetches the real closes from Yahoo and fills in the actual price for every
+  forecast day that has closed. It stores the error (predicted − actual) in $ and %. A close only counts
+  after 16:30 New York time, so a live intraday price is never stored as the actual. Actual prices that
+  were stored earlier are kept when they fall outside Yahoo's 6-month range.
+- **Automatic updates:** the GitHub Action `.github/workflows/track.yml` runs `track.py` every weekday
+  at 21:30 UTC (after the US close) and commits `data/tracking/` only when something changed. The push
+  makes Vercel redeploy, so the dashboard updates without a manual step. It needs *Read and write*
+  workflow permissions (Settings → Actions → General) and must be allowed to push to the default branch.
+  It can also be started by hand with *Run workflow*.
+- **Predictions tab:** for the chosen forecast (latest by default, older ones in a dropdown) it shows
+  MAE and MAPE so far per model, a chart of the actual price against each selected model, and a table of
+  all 60 days with predicted price, actual price (or **Pending**) and the error in $ and %.
 
 ## Not implemented
 
@@ -220,6 +274,7 @@ locally, commit the updated `data/results/` and `data/tracking/` files, and depl
 ## Project structure
 
 ```
+.github/workflows/track.yml daily job: fills in actual prices, commits data/tracking/
 ml/                         Python pipeline (PyTorch)
   config.py                 settings (window, horizon, hidden, epochs, split, seeds)
   data.py                   Yahoo download, tone features, chronological helpers
@@ -228,17 +283,19 @@ ml/                         Python pipeline (PyTorch)
   metrics.py                RMSE, MAE, MAPE, R², persistence baseline
   run.py                    CLI: python ml/run.py [--stock] [--features] [--epochs] [--val-pct]
   track.py                  predicted-vs-actual snapshots
+  market_calendar.py        US market trading days and NYSE holidays (forecast dates)
   test_pipeline.py          unit tests
   requirements.txt          Python packages
 scripts/                    transcript and tone pipeline (Node.js)
   fetch-transcripts.mjs     Alpha Vantage transcripts (resumable)
   build-tone.mjs            transcripts → tone per call, with coverage
+  py.mjs                    runs Python from .venv (fallback python3/python) for npm scripts
   lib/fiscal.mjs            fiscal year-ends and call-date estimates
   lib/tone.mjs              word-list tone scorer
 data/
   results/                  dashboard data (Python, committed)
-  results-js-archive/       earlier JavaScript results (comparison)
-  results-python-nodval-comparison/   protocol-matched Python run (comparison)
+  results-js-archive/       earlier JavaScript results (archive: README evidence, not loaded by the app)
+  results-python-nodval-comparison/   protocol-matched Python run (archive: README evidence, not loaded by the app)
   tracking/                 predicted-vs-actual snapshots (committed)
   transcripts/
     <SYMBOL>.tone.json      tone per call (committed)
@@ -262,6 +319,17 @@ lib/
 - Six unreferenced snapshot JSON files at the project root.
 - `FMP_API_KEY` from `.env.example`.
 
+Later cleanup (unused by the app, confirmed by searching all references):
+
+- The five Next.js starter images in `public/` (`file.svg`, `globe.svg`, `next.svg`, `vercel.svg`,
+  `window.svg`).
+- From `lib/yahoo.ts`: `fetchQuoteSummary`, the cookie/crumb login and cache it needed, and
+  `isoDateFromTimestamp`. Only `fetchChart` and `fetchSearch` are used.
+- `pandas` from `ml/requirements.txt` (never imported).
+- The `youtubeQuery` field of `/api/earnings` (never read by the dashboard).
+
+The two archive folders in `data/` are kept on purpose (see [Results](#results)).
+
 Everything removed is still in the git history.
 
 ## Limitations and known issues
@@ -273,7 +341,8 @@ Everything removed is still in the git history.
 - **Python results are weaker and less stable than the earlier JavaScript results.** The dashboard now
   shows the Python results. To show the JavaScript ones again, copy `data/results-js-archive/*` back to
   `data/results/`.
-- **Predicted vs actual needs a daily run** of `ml/track.py` plus a commit, because Vercel cannot run it.
+- **Predicted vs actual updates once a day** through the GitHub Action (a commit and a redeploy), because
+  Vercel cannot write files at run time. Prices are not live during the trading day.
 - **Free and paid access** is not implemented (see above).
 - **Tables are not comparable with older versions of this README:** the data window has moved forward,
   and the Python pipeline has replaced the JavaScript one.

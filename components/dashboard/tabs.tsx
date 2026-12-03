@@ -1,9 +1,20 @@
 "use client";
 
-import type { DatasetIndex, QuoteResponse, StockArtifact } from "@/lib/types";
-import { Card, CardTitle, MODEL_COLORS, MODEL_LABELS, fmtDate, fmtInt, money } from "./ui";
-import { FutureChart, HistoryPredictionChart, TestSetChart } from "./charts";
-import { MetricsTableCard, PredictionTable, PredictionTableCard } from "./tables";
+import type { DatasetIndex, ModelKey, QuoteResponse, StockArtifact } from "@/lib/types";
+import {
+  BASELINE_COLOR,
+  BASELINE_LABEL,
+  BASELINE_SUB,
+  Card,
+  CardTitle,
+  MODEL_COLORS,
+  MODEL_LABELS,
+  fmtDate,
+  fmtInt,
+  money,
+} from "./ui";
+import { ALL_MODELS, FutureChart, MetricsComparisonChart, TestSetChart } from "./charts";
+import { MetricsTableCard, PredictionTable } from "./tables";
 import { InfoIcon } from "./icons";
 import TrackingCard from "./TrackingCard";
 
@@ -64,6 +75,9 @@ export function DataInfoTab({
               {cfg.splitPct}%
             </div>
             <div className="font-medium">Training — {fmtInt(data.split.trainRecords)} records</div>
+            <div className="text-xs" style={{ color: "var(--muted)" }}>
+              last {cfg.valPct ?? 10}% held out for validation (≈{valSharePct(cfg)}% of all data)
+            </div>
             <div className="text-xs" style={{ color: "var(--muted)" }}>
               {data.split.trainStart} → {data.split.trainEnd}
             </div>
@@ -178,6 +192,11 @@ export function DataInfoTab({
 
 /* -------------------------------- Models -------------------------------- */
 
+/** Validation share of ALL data, in %: the last valPct% of the train segment. */
+function valSharePct(cfg: StockArtifact["config"]): number {
+  return Math.round((cfg.splitPct * (cfg.valPct ?? 10)) / 100);
+}
+
 export function ModelsTab({ data }: { data: StockArtifact }) {
   const cfg = data.config;
   const hp: [string, string][] = [
@@ -189,7 +208,11 @@ export function ModelsTab({ data }: { data: StockArtifact }) {
     ["Loss", "MSE (scaled closes)"],
     ["Gradient clipping", `global norm ${cfg.clipNorm}`],
     ["Scaling", "MinMax, fitted on train"],
-    ["Train / test", `${cfg.splitPct} / ${100 - cfg.splitPct} chronological`],
+    [
+      "Train / validation / test",
+      `${cfg.splitPct - valSharePct(cfg)} / ${valSharePct(cfg)} / ${100 - cfg.splitPct} chronological`,
+    ],
+    ["Model selection", "epoch with the lowest validation loss"],
     ["Random seed", String(cfg.seed)],
   ];
   return (
@@ -201,9 +224,9 @@ export function ModelsTab({ data }: { data: StockArtifact }) {
           </h3>
           <p className="mt-2 text-sm leading-6" style={{ color: "var(--ink-2)" }}>
             Elman network: a single recurrent layer h<sub>t</sub> = tanh(W·x<sub>t</sub> + U·h
-            <sub>t-1</sub> + b) with a linear readout from the last hidden state. Recurrent weights start
-            near zero (IRNN-style) to avoid saturation over long windows. Used as the baseline the
-            proposed models must beat.
+            <sub>t-1</sub> + b) with a linear readout from the last hidden state (PyTorch{" "}
+            <code>nn.RNN</code>, default initialisation). Used as the baseline the proposed models must
+            beat.
           </p>
         </Card>
         <Card>
@@ -248,15 +271,15 @@ export function ModelsTab({ data }: { data: StockArtifact }) {
 
 /* ------------------------------ Predictions ----------------------------- */
 
-export function PredictionsTab({ data }: { data: StockArtifact }) {
+export function PredictionsTab({ data, models = ALL_MODELS }: { data: StockArtifact; models?: ModelKey[] }) {
   return (
     <div className="space-y-4">
-      <FutureChart data={data} height="h-96" />
-      <TrackingCard key={data.symbol} symbol={data.symbol} />
+      <FutureChart data={data} height="h-96" models={models} />
+      <TrackingCard key={data.symbol} symbol={data.symbol} models={models} />
       <Card>
         <CardTitle>{data.config.horizon} Days Prediction Table (Full)</CardTitle>
         <div className="mt-3">
-          <PredictionTable data={data} />
+          <PredictionTable data={data} models={models} />
         </div>
       </Card>
     </div>
@@ -268,13 +291,20 @@ export function PredictionsTab({ data }: { data: StockArtifact }) {
 export function ResultsTab({
   data,
   index,
+  models = ALL_MODELS,
 }: {
   data: StockArtifact;
   index: DatasetIndex | null;
+  models?: ModelKey[];
 }) {
   return (
     <div className="space-y-4">
-      <MetricsTableCard metrics={data.metrics} />
+      <MetricsTableCard
+        metrics={data.metrics}
+        baseline={data.persistence}
+        testPeriod={`${data.split.testStart} → ${data.split.testEnd} (${data.split.testRecords} trading days)`}
+      />
+      <MetricsComparisonChart data={data} />
       {data.metricsPriceOnly && (
         <Card>
           <CardTitle>Does the Earnings-Call Tone Help? (ablation, R² on test set)</CardTitle>
@@ -317,12 +347,16 @@ export function ResultsTab({
           </div>
         </Card>
       )}
-      <TestSetChart data={data} />
+      <TestSetChart data={data} models={models} />
       {index && (
         <Card>
           <CardTitle>Best Model per Stock (R²)</CardTitle>
+          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            Bold = best neural network for the stock. The persistence baseline is shown for reference, scored on the
+            same test period as the models.
+          </p>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead>
                 <tr style={{ color: "var(--muted)" }}>
                   {["Symbol", MODEL_LABELS.srnn, MODEL_LABELS.gru, MODEL_LABELS.lstm].map((h) => (
@@ -330,6 +364,13 @@ export function ResultsTab({
                       {h}
                     </th>
                   ))}
+                  <th
+                    className="px-3 py-2 text-left font-medium"
+                    style={{ color: BASELINE_COLOR, borderLeft: "2px dashed var(--border)", background: "#f9fafb" }}
+                  >
+                    {BASELINE_LABEL}
+                    <span className="block text-xs font-normal">{BASELINE_SUB}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -345,6 +386,12 @@ export function ResultsTab({
                         {s.metrics[k].r2.toFixed(3)}
                       </td>
                     ))}
+                    <td
+                      className="px-3 py-2.5 tabular-nums"
+                      style={{ color: BASELINE_COLOR, borderLeft: "2px dashed var(--border)", background: "#f9fafb" }}
+                    >
+                      {s.persistence ? s.persistence.r2.toFixed(3) : "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -374,9 +421,10 @@ export function AboutTab() {
           </p>
           <p>
             Pipeline: fetch 10 years of daily data and earnings-call transcripts → score each call&apos;s tone →
-            chronological 80/20 train/test split → MinMax scaling fitted on the training segment only → train
-            each model with a sliding 60-day input window (identical hyperparameters), once on price only and
-            once on price + tone → evaluate one-step-ahead predictions on the test segment (RMSE, MAE, MAPE,
+            chronological train / validation / test split (≈72 / 8 / 20; the test segment is never used
+            for training or model selection) → MinMax scaling fitted on the training segment only → train
+            each model with a sliding 60-day input window (identical hyperparameters), keeping the epoch
+            with the lowest validation loss, once on price only and once on price + tone → evaluate one-step-ahead predictions on the test segment (RMSE, MAE, MAPE,
             R²) → generate the 60-trading-day forecast iteratively.
           </p>
           <p>

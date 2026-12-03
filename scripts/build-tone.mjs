@@ -83,6 +83,12 @@ function main() {
     const { rows, skipped } = buildSymbol(symbol);
     const expected = quarterList(symbol).length;
     const out = path.join(TRANSCRIPT_ROOT, `${symbol}.tone.json`);
+    // Raw transcripts are git-ignored, so a fresh clone has none. Never replace a
+    // committed tone file with an empty one: that would silently zero the tone feature.
+    if (rows.length === 0 && existsSync(out)) {
+      console.log(`${symbol}: no cached transcripts, keeping existing ${path.relative(ROOT, out)}`);
+      continue;
+    }
     writeFileSync(out, JSON.stringify({ symbol, generatedAt: new Date().toISOString(), calls: rows }, null, 2));
     const pct = expected ? Math.round((rows.length / expected) * 100) : 0;
     console.log(

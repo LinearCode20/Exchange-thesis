@@ -50,6 +50,14 @@ export const MODEL_LABELS = {
   lstm: "LSTM (Proposed)",
 } as const;
 
+/**
+ * Persistence baseline ("tomorrow = today"). Not a neural network and not in the
+ * model selector: neutral grey and a hatched fill keep it visually apart.
+ */
+export const BASELINE_COLOR = "#6b7280";
+export const BASELINE_LABEL = "Persistence Baseline";
+export const BASELINE_SUB = "Tomorrow = Today";
+
 export const money = (v: number) =>
   `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 

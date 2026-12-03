@@ -3,6 +3,12 @@ import { fetchSearch } from "@/lib/yahoo";
 import type { YahooSearchResult } from "@/lib/yahoo";
 import type { EarningsResponse, MediaItem } from "@/lib/types";
 
+/**
+ * Earnings-related news and video headlines from Yahoo search, for the
+ * "Audio Files" card and the headline sentiment summary. Display only: these
+ * headlines are not a model input (the models use the transcript tone score).
+ * No transcripts are served here.
+ */
 export const dynamic = "force-dynamic";
 
 const CACHE_TTL = 10 * 60 * 1000;
@@ -20,18 +26,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(cached.data);
   }
 
-  // News/video lookups are a nice-to-have: on a flaky network this fetch may
-  // fail entirely, and the panel should still render (YouTube search link).
+  // News/video headlines are a nice-to-have: on a flaky network this fetch may
+  // fail entirely, and the "Audio Files" card should still render (empty lists).
   let search: YahooSearchResult = { quotes: [], news: [] };
   try {
     search = await fetchSearch(symbol);
   } catch {
     // keep the empty fallback
   }
-
-  // Search can come back empty (network); avoid a "AAPL AAPL" YouTube query.
-  const rawName = search.quotes[0]?.longname ?? search.quotes[0]?.shortname ?? "";
-  const companyName = rawName && rawName !== symbol ? `${rawName} ` : "";
 
   const videos: MediaItem[] = [];
   const news: MediaItem[] = [];
@@ -44,7 +46,6 @@ export async function GET(request: NextRequest) {
   const body: EarningsResponse = {
     videos: videos.slice(0, 4),
     news: news.slice(0, 5),
-    youtubeQuery: `${companyName}${symbol} earnings call`,
   };
 
   cache.set(symbol, { data: body, expires: Date.now() + CACHE_TTL });

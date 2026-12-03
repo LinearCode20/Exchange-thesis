@@ -2,3 +2,5 @@
 data/transcripts/*/
 # Python cache and tests are not part of the deployed site.
 ml/__pycache__/
+# Local Python virtualenv (PyTorch etc.) is for training only.
+.venv/

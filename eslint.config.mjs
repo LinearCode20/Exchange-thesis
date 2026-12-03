@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local Python virtualenv (ships third-party JS inside site-packages).
+    ".venv/**",
   ]),
 ]);
 

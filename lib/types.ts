@@ -14,7 +14,8 @@ export interface TrainConfig {
   epochs: number;
   batch: number;
   lr: number;
-  splitPct: number;
+  splitPct: number; // train segment share (includes validation)
+  valPct?: number; // share of the train segment held out for validation (model selection)
   clipNorm: number;
   seed: number;
 }
@@ -86,6 +87,11 @@ export interface StockArtifact {
   metricsPriceOnly: Record<ModelKey, ModelMetrics> | null;
   futurePriceOnly: { srnn: number[]; gru: number[]; lstm: number[] } | null;
   testSeriesPriceOnly: { srnn: number[]; gru: number[]; lstm: number[] } | null;
+  /**
+   * Persistence baseline ("tomorrow = today"): not a trained model. Scored on the
+   * same test segment and with the same metric function as `metrics`.
+   */
+  persistence: ModelMetrics;
   stats: StockStats;
 }
 
@@ -98,6 +104,8 @@ export interface DatasetIndexStock {
   features: FeatureSet;
   metrics: Record<ModelKey, ModelMetrics>;
   metricsPriceOnly: Record<ModelKey, ModelMetrics> | null;
+  /** Persistence baseline on the same test segment (absent in indexes written before it was added). */
+  persistence?: ModelMetrics;
   stats: StockStats;
   generatedAt: string;
 }
@@ -129,5 +137,4 @@ export interface MediaItem {
 export interface EarningsResponse {
   videos: MediaItem[];
   news: MediaItem[];
-  youtubeQuery: string;
 }

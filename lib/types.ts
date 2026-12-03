@@ -125,16 +125,3 @@ export interface QuoteResponse {
   changePct: number;
   marketTime: string;
 }
-
-/* ---- earnings media (audio card) — served by /api/earnings ---- */
-
-export interface MediaItem {
-  title: string;
-  publisher: string;
-  link: string;
-}
-
-export interface EarningsResponse {
-  videos: MediaItem[];
-  news: MediaItem[];
-}

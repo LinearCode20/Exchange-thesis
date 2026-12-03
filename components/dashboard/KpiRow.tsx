@@ -1,6 +1,6 @@
 import type { StockArtifact } from "@/lib/types";
 import { Card, fmtInt } from "./ui";
-import { DatabaseIcon, FileIcon, AudioWaveIcon, CalendarIcon, NetworkIcon } from "./icons";
+import { DatabaseIcon, FileIcon, CalendarIcon, NetworkIcon } from "./icons";
 
 interface KpiProps {
   icon: React.ReactNode;
@@ -36,13 +36,8 @@ function Kpi({ icon, iconBg, iconColor, label, value, sub }: KpiProps) {
   );
 }
 
-export default function KpiRow({
-  data,
-  audioFiles,
-}: {
-  data: StockArtifact;
-  audioFiles: number | null;
-}) {
+export default function KpiRow({ data }: { data: StockArtifact }) {
+  const calls = data.transcriptCalls?.length ?? 0;
   return (
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       <Kpi
@@ -62,12 +57,12 @@ export default function KpiRow({
         sub="Daily Records"
       />
       <Kpi
-        icon={<AudioWaveIcon size={22} />}
+        icon={<FileIcon size={22} />}
         iconBg="#f5f3ff"
         iconColor="#7c3aed"
-        label="Audio Files"
-        value={audioFiles == null ? "—" : fmtInt(audioFiles)}
-        sub="Processed"
+        label="Transcripts"
+        value={fmtInt(calls)}
+        sub="Earnings calls (tone input)"
       />
       <Kpi
         icon={<CalendarIcon size={22} />}

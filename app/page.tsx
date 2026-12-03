@@ -3,16 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Sidebar, { type TabKey } from "@/components/dashboard/Sidebar";
 import KpiRow from "@/components/dashboard/KpiRow";
-import DataAudioCard from "@/components/dashboard/DataAudioCard";
+import DataSummaryCard from "@/components/dashboard/DataSummaryCard";
 import { ALL_MODELS, HistoryPredictionChart, FutureChart } from "@/components/dashboard/charts";
 import { MetricsTableCard, PredictionTableCard } from "@/components/dashboard/tables";
 import { AboutTab, DataInfoTab, ModelsTab, PredictionsTab, ResultsTab } from "@/components/dashboard/tabs";
 import { Card, MODEL_LABELS } from "@/components/dashboard/ui";
 import { ChevronDownIcon, InfoIcon, LogoMark, RefreshIcon } from "@/components/dashboard/icons";
-import { classifySentiment } from "@/lib/sentiment";
 import type {
   DatasetIndex,
-  EarningsResponse,
   ModelKey,
   QuoteResponse,
   StockArtifact,
@@ -100,7 +98,6 @@ export default function Home() {
   const [data, setData] = useState<StockArtifact | null>(null);
   const [index, setIndex] = useState<DatasetIndex | null>(null);
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
-  const [earnings, setEarnings] = useState<EarningsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,30 +123,16 @@ export default function Home() {
     fetchApi<DatasetIndex>("/api/dataset-index").then(setIndex).catch(() => setIndex(null));
   }, []);
 
-  // Optional, non-blocking side data (failures leave the cards empty).
+  // Optional, non-blocking live price (a failure leaves the card empty).
   useEffect(() => {
     setQuote(null);
-    setEarnings(null);
     fetchApi<QuoteResponse>(`/api/quote?symbol=${symbol}`).then(setQuote).catch(() => setQuote(null));
-    fetchApi<EarningsResponse>(`/api/earnings?symbol=${symbol}`)
-      .then(setEarnings)
-      .catch(() => setEarnings(null));
   }, [symbol]);
 
   const period = useMemo(
     () => PERIOD_DAYS.find((p) => p.key === periodKey) ?? PERIOD_DAYS[0],
     [periodKey],
   );
-
-  const audio = useMemo(() => {
-    if (!earnings) return null;
-    const titles = [...earnings.videos, ...earnings.news].map((m) => m.title);
-    return {
-      files: titles.length,
-      hours: titles.length * 2, // a recorded earnings webcast is ~2 hours
-      sentiment: classifySentiment(titles),
-    };
-  }, [earnings]);
 
   return (
     <div className="min-h-screen">
@@ -242,7 +225,7 @@ export default function Home() {
             <>
               {tab === "overview" && (
                 <div className="space-y-4">
-                  <KpiRow data={data} audioFiles={audio?.files ?? null} />
+                  <KpiRow data={data} />
                   <section className="grid gap-4 xl:grid-cols-3">
                     <div className="xl:col-span-2">
                       <HistoryPredictionChart data={data} days={period.days} models={models} />
@@ -251,7 +234,7 @@ export default function Home() {
                   </section>
                   <section className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     <MetricsTableCard metrics={data.metrics} />
-                    <DataAudioCard data={data} audio={audio} />
+                    <DataSummaryCard data={data} />
                     <PredictionTableCard data={data} models={models} />
                   </section>
                   <div

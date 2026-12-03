@@ -67,7 +67,7 @@ transcript coverage is high, because a quarter without a transcript counts as a 
 Next.js dashboard (app/, components/)
    │  /api/predict, /api/dataset-index       ← committed Python results (data/results/)
    │  /api/tracking                           ← committed predicted-vs-actual snapshots (data/tracking/)
-   │  /api/quote, /api/earnings               ← live Yahoo calls (price, news, videos)
+   │  /api/quote                               ← live Yahoo price (Data Info tab)
    ▼
 Offline Python pipeline (ml/, run by hand)
    fetch-transcripts (Alpha Vantage) → build-tone (scripts/) → ml/run.py (PyTorch) → data/results/
@@ -87,7 +87,6 @@ There is no Python server: the dashboard does not depend on Python at run time.
 | Fiscal quarter ends, call-date estimates | Fiscal year-ends per company | `scripts/lib/fiscal.mjs` | Matching quarters to dates |
 | Actual closes for tracking | Yahoo chart API (`range=6mo`) | `ml/track.py` | Predicted vs actual |
 | Live price and % change | Yahoo chart API (`range=5d`) | `app/api/quote/route.ts` | Data Info tab |
-| News and video headlines | Yahoo search API | `app/api/earnings/route.ts` | "Audio Files" card (display only) |
 
 ### How the transcript is used
 
@@ -269,7 +268,6 @@ locally, commit the updated `data/results/` and `data/tracking/` files, and depl
 | `GET /api/tracking?symbol=AAPL` | Predicted vs actual snapshots |
 | `GET /api/dataset-index` | Cross-stock dataset and metrics summary |
 | `GET /api/quote?symbol=AAPL` | Live price from Yahoo (Data Info tab) |
-| `GET /api/earnings?symbol=AAPL` | News and video links (audio summary card) |
 
 ## Project structure
 
@@ -302,13 +300,13 @@ data/
     <SYMBOL>/               raw transcripts (git-ignored)
 app/
   page.tsx                  dashboard shell
-  api/predict, api/dataset-index, api/tracking, api/quote, api/earnings
+  api/predict, api/dataset-index, api/tracking, api/quote
 components/dashboard/
   tabs.tsx                  Data Info, Models, Predictions, Results, About
   TrackingCard.tsx          predicted vs actual card (Predictions tab)
-  charts.tsx, KpiRow.tsx, DataAudioCard.tsx, tables.tsx, Sidebar.tsx, ui.tsx, icons.tsx
+  charts.tsx, KpiRow.tsx, DataSummaryCard.tsx, tables.tsx, Sidebar.tsx, ui.tsx, icons.tsx
 lib/
-  types.ts, yahoo.ts, sentiment.ts
+  types.ts, yahoo.ts
 ```
 
 ## Removed in the Python migration
@@ -326,7 +324,11 @@ Later cleanup (unused by the app, confirmed by searching all references):
 - From `lib/yahoo.ts`: `fetchQuoteSummary`, the cookie/crumb login and cache it needed, and
   `isoDateFromTimestamp`. Only `fetchChart` and `fetchSearch` are used.
 - `pandas` from `ml/requirements.txt` (never imported).
-- The `youtubeQuery` field of `/api/earnings` (never read by the dashboard).
+- The headline "audio" display: the "Data & Audio Summary" card and the "Audio Files" box showed the
+  number of Yahoo news headlines as "audio files", an estimated duration (2 hours per headline) and a
+  keyword sentiment of those headlines. None of it was a model input and no audio was processed, so it
+  was removed together with `/api/earnings`, `lib/sentiment.ts` and `fetchSearch`. The overview now
+  shows only model inputs: daily prices and the earnings-call transcripts with their tone.
 
 The two archive folders in `data/` are kept on purpose (see [Results](#results)).
 

@@ -1,8 +1,7 @@
 /**
- * Minimal Yahoo Finance client for the live API routes:
- *   fetchChart  → /api/quote (live price)
- *   fetchSearch → /api/earnings (news and video headlines)
- * Neither endpoint needs a cookie/crumb. Training data is fetched by ml/data.py.
+ * Minimal Yahoo Finance client for the live price route:
+ *   fetchChart → /api/quote (live price on the Data Info tab)
+ * No cookie/crumb needed. Training data is fetched by ml/data.py.
  */
 
 const UA =
@@ -82,36 +81,5 @@ export async function fetchChart(
     meta: result.meta,
     timestamp: result.timestamp ?? [],
     quote: result.indicators?.quote?.[0] ?? { open: [], high: [], low: [], close: [], volume: [] },
-  };
-}
-
-export interface YahooSearchResult {
-  quotes: {
-    symbol: string;
-    shortname?: string;
-    longname?: string;
-  }[];
-  news: {
-    title: string;
-    publisher: string;
-    link: string;
-  }[];
-}
-
-export async function fetchSearch(symbol: string): Promise<YahooSearchResult> {
-  const res = await safeFetch(
-    `${BASE}/v1/finance/search?q=${encodeURIComponent(symbol)}&newsCount=8&videosCount=0&quotesCount=2`,
-  );
-  if (!res.ok) return { quotes: [], news: [] };
-  const json = await res.json();
-  return {
-    quotes: json?.quotes ?? [],
-    news: (json?.news ?? []).map(
-      (n: { title?: string; publisher?: string; link?: string }) => ({
-        title: n.title ?? "",
-        publisher: n.publisher ?? "",
-        link: n.link ?? "",
-      }),
-    ),
   };
 }

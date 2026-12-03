@@ -98,14 +98,6 @@ export function FileIcon(props: IconProps) {
   );
 }
 
-export function AudioWaveIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
-    </svg>
-  );
-}
-
 export function CalendarIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -123,14 +115,6 @@ export function NetworkIcon(props: IconProps) {
       <circle cx="5" cy="17" r="2" />
       <circle cx="19" cy="17" r="2" />
       <path d="M12 7v4M12 11l-5.5 4.5M12 11l5.5 4.5" />
-    </svg>
-  );
-}
-
-export function ChatIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z" />
     </svg>
   );
 }

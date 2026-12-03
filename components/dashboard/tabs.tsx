@@ -432,8 +432,9 @@ export function AboutTab() {
             dashboard serves the resulting artifacts, so every number shown is reproducible.
           </p>
           <p>
-            Tech stack: Next.js (App Router), React, Tailwind CSS, Recharts, and a Yahoo Finance data
-            connector. Earnings-call audio links and headlines come from the /api/earnings route.
+            Tech stack: Next.js (App Router), React, Tailwind CSS and Recharts for the dashboard; Python with
+            PyTorch for training. Earnings-call information enters the models only as the transcript tone score;
+            no audio is processed. The live price on the Data Info tab comes from Yahoo Finance.
           </p>
         </div>
       </Card>

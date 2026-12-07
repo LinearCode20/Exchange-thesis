@@ -1,115 +1,62 @@
 import type { ReactNode } from "react";
 import type { ModelKey } from "@/lib/types";
 
-/** White panel with a title, optional subtitle and optional right-side action. */
-export function Card({
-  title,
-  subtitle,
-  action,
-  children,
-  className = "",
-}: {
-  title?: string;
-  subtitle?: ReactNode;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-}) {
+/** Section panel (white, thin border, rounded), as in the prototype. */
+export function Section({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
     <section
-      className={`rounded-2xl p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.06)] sm:p-6 ${className}`}
+      className={`rounded-xl p-5 sm:p-6 ${className}`}
       style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
     >
-      {(title || action) && (
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            {title && <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>{title}</h2>}
-            {subtitle && <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{subtitle}</p>}
-          </div>
-          {action}
-        </div>
-      )}
+      {title && <h2 className="mb-3 text-lg font-semibold">{title}</h2>}
       {children}
     </section>
   );
 }
 
-/** Small stat tile for the summary row. */
-export function Kpi({
-  label,
-  value,
-  hint,
-  accent,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  accent?: string;
-}) {
+/** Summary card: bold value with a small caption underneath (the "10 Years / Historical data" cards). */
+export function Tile({ value, caption }: { value: string; caption: string }) {
   return (
-    <div
-      className="rounded-2xl p-4"
-      style={{ background: "var(--surface)", border: "1px solid var(--border)", borderLeft: `4px solid ${accent ?? "var(--primary)"}` }}
-    >
-      <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--muted)" }}>{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs" style={{ color: "var(--muted)" }}>{hint}</p>}
+    <div className="min-w-[200px] flex-1 rounded-lg p-[18px]" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <div className="text-xl font-bold tabular-nums">{value}</div>
+      <div className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{caption}</div>
     </div>
   );
 }
 
-/** Pill-style single choice control. */
-export function Segmented<T extends string>({
-  options,
+/** Labelled select, styled like the prototype's dropdowns. */
+export function Select({
+  label,
   value,
   onChange,
-  label,
+  options,
 }: {
-  options: { value: T; label: string; color?: string }[];
-  value: T;
-  onChange: (v: T) => void;
   label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-xl p-1" style={{ background: "var(--wash)", border: "1px solid var(--border)" }}>
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(o.value)}
-            className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
-            style={{
-              background: active ? "var(--surface)" : "transparent",
-              color: active ? "var(--ink)" : "var(--muted)",
-              boxShadow: active ? "0 1px 2px rgba(16,24,40,0.08)" : "none",
-            }}
-          >
-            {o.color && <span className="h-2 w-2 rounded-full" style={{ background: o.color }} />}
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+    <label className="flex items-center gap-2 text-sm font-medium">
+      <span>{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-md px-3 py-2 text-sm"
+        style={{ border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--ink)" }}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
-/** Coloured tag, used for errors and deltas. */
-export function Badge({ children, tone }: { children: ReactNode; tone: "good" | "bad" | "neutral" }) {
-  const palette = {
-    good: { bg: "#ecfdf5", fg: "#047857" },
-    bad: { bg: "#fef2f2", fg: "#b91c1c" },
-    neutral: { bg: "var(--wash)", fg: "var(--ink-2)" },
-  }[tone];
-  return (
-    <span className="inline-block rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums" style={{ background: palette.bg, color: palette.fg }}>
-      {children}
-    </span>
-  );
-}
+/** Table with the prototype's look: light header, thin row borders. */
+export const TABLE_CLASS = "w-full border-collapse text-sm";
+export const TH_CLASS = "border-b px-2.5 py-2.5 text-left text-sm font-semibold";
+export const TD_CLASS = "border-b px-2.5 py-2.5 tabular-nums";
 
 export const MODEL_COLORS: Record<ModelKey, string> = {
   srnn: "var(--srnn)",
@@ -134,8 +81,3 @@ export const fmtInt = (v: number) => v.toLocaleString("en-US");
 
 export const fmtDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
-export const fmtShortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
-
-export const fmtPct = (v: number, digits = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;

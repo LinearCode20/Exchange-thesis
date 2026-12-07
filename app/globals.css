@@ -1,23 +1,25 @@
 @import "tailwindcss";
 
-/* Light dashboard palette (matches the thesis design mock). */
+/* Palette from the thesis design prototype (stock_dashboard_prototype.html). */
 :root {
-  --page: #f5f7fb;
+  --page: #f1f5f9;
   --surface: #ffffff;
-  --ink: #111827;
-  --ink-2: #374151;
-  --muted: #6b7280;
-  --border: #e5e7eb;
-  --wash: #f9fafb;
+  --ink: #17233c;
+  --ink-2: #334155;
+  --muted: #64748b;
+  --border: #dce3ed;
+  --border-strong: #ccd5e2;
+  --wash: #f8fafc;
   --primary: #2563eb;
   --primary-soft: #eff6ff;
-  --srnn: #3b82f6;
-  --gru: #22c55e;
-  --lstm: #ef4444;
+  --test-band: #e9f7ee;
+  --srnn: #2563eb;
+  --gru: #16a34a;
+  --lstm: #dc2626;
 }
 
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: Arial, Helvetica, system-ui, sans-serif;
 }

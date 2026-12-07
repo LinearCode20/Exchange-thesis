@@ -1,34 +1,32 @@
 import type { CallRecord } from "@/lib/types";
-import { Badge, fmtDate } from "./ui";
+import { TABLE_CLASS, TD_CLASS, TH_CLASS, fmtDate } from "./ui";
 
 /** Earnings calls used by the transcript feature: real report date, sentiment counts and the tone. */
 export default function CallsTable({ calls }: { calls: CallRecord[] }) {
   return (
-    <div className="max-h-[420px] overflow-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
-      <table className="w-full min-w-[760px] text-sm">
-        <thead className="sticky top-0 z-10 text-xs uppercase tracking-wide" style={{ background: "var(--wash)", color: "var(--muted)" }}>
+    <div className="max-h-[420px] overflow-auto">
+      <table className={TABLE_CLASS}>
+        <thead className="sticky top-0" style={{ background: "var(--surface)" }}>
           <tr>
-            {["Fiscal quarter", "Reported", "Positive", "Negative", "Raw tone", "Relative (z)", "Tone used"].map((h) => (
-              <th key={h} className="px-3 py-2.5 text-left font-medium">{h}</th>
+            {["Fiscal quarter", "Reported", "Positive words", "Negative words", "Raw tone", "Relative (z)", "Tone used"].map((h) => (
+              <th key={h} className={TH_CLASS}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {[...calls].reverse().map((c) => (
-            <tr key={`${c.year}Q${c.quarter}`} className="border-t transition-colors hover:bg-[var(--wash)]" style={{ borderColor: "var(--border)" }}>
-              <td className="px-3 py-2.5 font-semibold" style={{ color: "var(--ink)" }}>{c.year} Q{c.quarter}</td>
-              <td className="px-3 py-2.5 tabular-nums" style={{ color: "var(--ink-2)" }}>
+            <tr key={`${c.year}Q${c.quarter}`}>
+              <td className={TD_CLASS} style={{ fontWeight: 600 }}>{c.year} Q{c.quarter}</td>
+              <td className={TD_CLASS}>
                 {fmtDate(c.callDate)}
                 {c.reportTime && <span style={{ color: "var(--muted)" }}> · {c.reportTime}</span>}
               </td>
-              <td className="px-3 py-2.5 tabular-nums">{c.positive}</td>
-              <td className="px-3 py-2.5 tabular-nums">{c.negative}</td>
-              <td className="px-3 py-2.5 tabular-nums">{c.toneRaw.toFixed(3)}</td>
-              <td className="px-3 py-2.5 tabular-nums">{c.toneZ === null ? <span style={{ color: "var(--muted)" }}>—</span> : c.toneZ.toFixed(2)}</td>
-              <td className="px-3 py-2.5">
-                <Badge tone={c.tone > 0 ? "good" : c.tone < 0 ? "bad" : "neutral"}>
-                  {c.tone >= 0 ? "+" : ""}{c.tone.toFixed(2)}
-                </Badge>
+              <td className={TD_CLASS}>{c.positive}</td>
+              <td className={TD_CLASS}>{c.negative}</td>
+              <td className={TD_CLASS}>{c.toneRaw.toFixed(3)}</td>
+              <td className={TD_CLASS}>{c.toneZ === null ? "—" : c.toneZ.toFixed(2)}</td>
+              <td className={TD_CLASS} style={{ color: c.tone > 0 ? "#16a34a" : c.tone < 0 ? "#dc2626" : "var(--ink-2)", fontWeight: 600 }}>
+                {c.tone >= 0 ? "+" : ""}{c.tone.toFixed(2)}
               </td>
             </tr>
           ))}

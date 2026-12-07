@@ -15,17 +15,13 @@ export default function TestChart({ result, model }: { result: FeatureResult; mo
   return (
     <div className="h-80">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-          <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} minTickGap={48} tickFormatter={(v: string) => v.slice(0, 7)} />
-          <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} domain={["auto", "auto"]} tickFormatter={(v: number) => `$${Math.round(v)}`} width={56} />
-          <Tooltip
-            contentStyle={{ borderRadius: 10, border: "1px solid var(--border)", fontSize: 12 }}
-            labelFormatter={(v) => fmtDate(String(v))}
-            formatter={(v, name) => [money(Number(v)), String(name)]}
-          />
-          <Legend iconType="plainline" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-          <Line type="monotone" dataKey="actual" name="Actual" stroke="#111827" strokeWidth={2.2} dot={false} isAnimationActive={false} />
+        <LineChart data={rows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+          <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={48} tickFormatter={(v: string) => v.slice(0, 7)} />
+          <YAxis tick={{ fontSize: 11 }} domain={["auto", "auto"]} tickFormatter={(v: number) => `$${Math.round(v)}`} width={60} />
+          <Tooltip labelFormatter={(v) => fmtDate(String(v))} formatter={(v, name) => [money(Number(v)), String(name)]} />
+          <Legend />
+          <Line type="monotone" dataKey="actual" name="Actual" stroke="var(--ink)" strokeWidth={2} dot={false} isAnimationActive={false} />
           {shown.map((k) => (
             <Line
               key={k}

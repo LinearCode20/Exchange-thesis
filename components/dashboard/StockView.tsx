@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FeatureKey, ModelKey, StockArtifact } from "@/lib/types";
-import { Card, Kpi, MODEL_COLORS, MODEL_KEYS, MODEL_LABELS, MODEL_SHORT, fmtDate, fmtInt, fmtPct, money } from "./ui";
+import { Section, Tile, MODEL_COLORS, MODEL_KEYS, MODEL_SHORT } from "./ui";
 import PriceHistoryChart from "./PriceHistoryChart";
 import TestChart from "./TestChart";
 import PredictionTable from "./PredictionTable";
@@ -14,15 +14,14 @@ export interface Selection {
   model: ModelKey | "all";
 }
 
-const FEATURE_LABEL: Record<FeatureKey, string> = {
-  price: "Price only",
-  "price+transcript": "Price + transcript tone",
-};
+type Loaded = { symbol: string; data?: StockArtifact; error?: string };
 
-/** Loads one stock's results and lays out every section. Remounted (via key) when the stock changes. */
+/**
+ * Shows one stock's results. When another stock is picked, the previous results stay on screen
+ * (dimmed) until the new ones arrive, so the page never goes blank and the layout never jumps.
+ */
 export default function StockView({ symbol, selection }: { symbol: string; selection: Selection }) {
-  const [data, setData] = useState<StockArtifact | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,127 +31,84 @@ export default function StockView({ symbol, selection }: { symbol: string; selec
         if (!r.ok) throw new Error(body.error ?? "Failed to load results.");
         return body as StockArtifact;
       })
-      .then((d) => {
-        if (!cancelled) setData(d);
+      .then((data) => {
+        if (!cancelled) setLoaded({ symbol, data });
       })
       .catch((e: Error) => {
-        if (!cancelled) setError(e.message);
+        if (!cancelled) setLoaded({ symbol, error: e.message });
       });
     return () => {
       cancelled = true;
     };
   }, [symbol]);
 
-  if (error) return <Card><p className="text-sm" style={{ color: "#b91c1c" }}>{error}</p></Card>;
-  if (!data) {
-    return (
-      <div className="grid gap-4 md:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-24 animate-pulse rounded-2xl" style={{ background: "var(--surface)", border: "1px solid var(--border)" }} />
-        ))}
-      </div>
-    );
-  }
+  // Nothing loaded yet (first visit only).
+  if (!loaded) return <Section><p className="text-sm" style={{ color: "var(--muted)" }}>Loading {symbol}…</p></Section>;
+  if (loaded.error) return <Section><p className="text-sm" style={{ color: "#dc2626" }}>{loaded.error}</p></Section>;
 
+  const stale = loaded.symbol !== symbol;
+  return (
+    <div
+      aria-busy={stale}
+      className="transition-opacity duration-200"
+      style={{ opacity: stale ? 0.55 : 1, pointerEvents: stale ? "none" : "auto" }}
+    >
+      <Results data={loaded.data!} selection={selection} />
+    </div>
+  );
+}
+
+function Results({ data, selection }: { data: StockArtifact; selection: Selection }) {
   const result = data.features[selection.feature];
-  const metrics = result.metrics;
-  const bestModel = MODEL_KEYS.reduce((a, b) => (metrics[b].r2 > metrics[a].r2 ? b : a));
-  const lastClose = data.history.close[data.history.close.length - 1];
-  const latestCall = data.calls[data.calls.length - 1];
-  const testDays = data.split.testRecords;
-  const modelLabel = selection.model === "all" ? "all three models" : MODEL_LABELS[selection.model];
+  const featureLabel = selection.feature === "price" ? "Historical price only" : "Historical price + transcript tone";
+  const modelLabel = selection.model === "all" ? "All models" : MODEL_SHORT[selection.model];
 
   return (
-    <div className="space-y-5">
-      {/* Summary */}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi
-          label="Best test R²"
-          value={`${metrics[bestModel].r2.toFixed(3)}`}
-          hint={`${MODEL_LABELS[bestModel]} · ${FEATURE_LABEL[selection.feature]}`}
-          accent={MODEL_COLORS[bestModel]}
-        />
-        <Kpi
-          label="Testing period"
-          value={`${fmtInt(testDays)} days`}
-          hint={`${fmtDate(data.split.testStart)} → ${fmtDate(data.split.testEnd)}`}
-        />
-        <Kpi
-          label="Latest close"
-          value={money(lastClose)}
-          hint={`${fmtPct(data.stats.totalChangePct, 1)} over ${data.dataPeriod.years} years`}
-          accent="var(--ink-2)"
-        />
-        <Kpi
-          label="Earnings calls"
-          value={`${data.calls.length}`}
-          hint={latestCall ? `Latest reported ${fmtDate(latestCall.callDate)}` : "No calls"}
-          accent="#f59e0b"
-        />
-      </section>
-
-      <Card
-        title="Ten-year price history"
-        subtitle={`${fmtDate(data.dataPeriod.start)} → ${fmtDate(data.dataPeriod.end)} · ${fmtInt(data.records)} trading days. Shaded area = testing period.`}
-      >
-        <PriceHistoryChart data={data} />
-      </Card>
-
-      <Card
-        title="Testing period: actual vs predicted"
-        subtitle={`${modelLabel} · ${FEATURE_LABEL[selection.feature]}. Each day is predicted from the 60 real trading days before it.`}
-      >
-        <TestChart result={result} model={selection.model} />
-      </Card>
-
-      <div className="grid gap-5 xl:grid-cols-5">
-        <Card className="xl:col-span-3" title="Model performance" subtitle={`Test period only · ${FEATURE_LABEL[selection.feature]}`}>
-          <MetricsTable data={data} feature={selection.feature} />
-          <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
-            Bold green = best value in the column. R² closer to 1 is better; RMSE, MAE and MAPE closer to 0 are better.
-          </p>
-        </Card>
-
-        <Card className="xl:col-span-2" title="Does the transcript tone help?" subtitle="Same model, price-only vs price + tone">
-          <div className="space-y-2">
-            {MODEL_KEYS.map((m) => {
-              const p = data.features.price.metrics[m].r2;
-              const t = data.features["price+transcript"].metrics[m].r2;
-              return (
-                <div key={m} className="flex items-center justify-between rounded-lg px-3 py-2" style={{ background: "var(--wash)" }}>
-                  <span className="flex items-center gap-2 text-sm font-medium" style={{ color: "var(--ink)" }}>
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: MODEL_COLORS[m] }} />
-                    {MODEL_SHORT[m]}
-                  </span>
-                  <span className="text-xs tabular-nums" style={{ color: "var(--muted)" }}>
-                    {p.toFixed(3)} → {t.toFixed(3)}
-                  </span>
-                  <span className="text-sm font-semibold tabular-nums" style={{ color: t >= p ? "#047857" : "#b91c1c" }}>
-                    {t - p >= 0 ? "+" : ""}{(t - p).toFixed(3)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-4">
-            <FeatureComparisonTable data={data} />
-          </div>
-        </Card>
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-3">
+        <Tile value={`${data.dataPeriod.years} Years`} caption="Historical data" />
+        <Tile value={`${data.config.splitPct} / ${100 - data.config.splitPct}`} caption="Chronological split" />
       </div>
 
-      <Card
-        title="Predicted vs actual, every testing day"
-        subtitle="Error = (predicted − actual) ÷ actual. Red = more than 5% off."
-      >
-        <PredictionTable result={result} />
-      </Card>
+      <Section title="Historical Stock Prices and Test-Period Predictions">
+        <p className="mb-3 text-sm" style={{ color: "var(--muted)" }}>
+          {data.symbol} · {featureLabel} · {modelLabel}. Black = actual close. Dashed = predicted close on the testing period.
+        </p>
+        <PriceHistoryChart data={data} result={result} model={selection.model} />
+        <div className="mt-2 flex flex-wrap gap-4 text-sm">
+          <span>Actual <b style={{ color: "var(--ink)" }}>━</b></span>
+          {MODEL_KEYS.filter((m) => selection.model === "all" || selection.model === m).map((m) => (
+            <span key={m} style={{ color: MODEL_COLORS[m] }}>{MODEL_SHORT[m]} predicted ┅</span>
+          ))}
+        </div>
+      </Section>
 
-      <Card
-        title={`Earnings calls (${data.calls.length})`}
-        subtitle="Report dates are the real dates from Alpha Vantage. The tone applies from the next trading day."
-      >
+      <Section title="Actual vs Predicted — Test Period">
+        <TestChart result={result} model={selection.model} />
+      </Section>
+
+      <Section title="Model Performance">
+        <MetricsTable data={data} feature={selection.feature} />
+      </Section>
+
+      <Section title="Feature Set Comparison — Ablation Study">
+        <p className="mb-3 text-sm" style={{ color: "var(--muted)" }}>
+          Same models, same split. Only the input differs: price only vs price + earnings-call tone.
+        </p>
+        <FeatureComparisonTable data={data} />
+      </Section>
+
+      <Section title="Test-Period Prediction Table">
+        <PredictionTable result={result} />
+      </Section>
+
+      <Section title={`Earnings Calls Used for the Tone (${data.calls.length})`}>
+        <p className="mb-3 text-sm" style={{ color: "var(--muted)" }}>
+          Report dates are the real dates from Alpha Vantage. Raw tone = Loughran–McDonald positive vs negative words.
+          Relative tone compares each call with the company&apos;s earlier calls. The tone applies from the next trading day.
+        </p>
         <CallsTable calls={data.calls} />
-      </Card>
+      </Section>
     </div>
   );
 }

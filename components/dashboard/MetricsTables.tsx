@@ -1,42 +1,35 @@
 import type { FeatureKey, ModelKey, StockArtifact } from "@/lib/types";
-import { Badge, MODEL_COLORS, MODEL_KEYS, MODEL_LABELS } from "./ui";
+import { MODEL_COLORS, MODEL_KEYS, MODEL_SHORT, TABLE_CLASS, TD_CLASS, TH_CLASS } from "./ui";
 
-const TH = "px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide";
-const TD = "px-3 py-3 tabular-nums";
-
-/** Test-set metrics for the selected feature set. The best value in each column is highlighted. */
+/** Model Performance: test-period metrics for the selected feature set. Best value per column in bold. */
 export function MetricsTable({ data, feature }: { data: StockArtifact; feature: FeatureKey }) {
   const metrics = data.features[feature].metrics;
   const best = (k: "rmse" | "mae" | "mape" | "r2") => {
     const values = MODEL_KEYS.map((m) => metrics[m][k]);
     return k === "r2" ? Math.max(...values) : Math.min(...values);
   };
+  const cell = (m: ModelKey, k: "rmse" | "mae" | "mape" | "r2") => {
+    const text = metrics[m][k].toFixed(3);
+    return metrics[m][k] === best(k) ? <b>{text}</b> : text;
+  };
   return (
-    <div className="overflow-x-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
-      <table className="w-full min-w-[480px] text-sm">
-        <thead style={{ background: "var(--wash)", color: "var(--muted)" }}>
+    <div className="overflow-x-auto">
+      <table className={TABLE_CLASS}>
+        <thead>
           <tr>
-            <th className={TH}>Model</th>
-            <th className={TH}>RMSE ($)</th>
-            <th className={TH}>MAE ($)</th>
-            <th className={TH}>MAPE (%)</th>
-            <th className={TH}>R²</th>
+            {["Model", "RMSE", "MAE", "MAPE %", "R²"].map((h) => (
+              <th key={h} className={TH_CLASS}>{h}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {MODEL_KEYS.map((m: ModelKey) => (
-            <tr key={m} className="border-t transition-colors hover:bg-[var(--wash)]" style={{ borderColor: "var(--border)" }}>
-              <td className="px-3 py-3">
-                <span className="flex items-center gap-2 font-semibold" style={{ color: "var(--ink)" }}>
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: MODEL_COLORS[m] }} />
-                  {MODEL_LABELS[m]}
-                </span>
-              </td>
-              {(["rmse", "mae", "mape", "r2"] as const).map((k) => (
-                <td key={k} className={TD}>
-                  {metrics[m][k] === best(k) ? <Badge tone="good">{metrics[m][k].toFixed(k === "r2" ? 4 : 2)}</Badge> : metrics[m][k].toFixed(k === "r2" ? 4 : 2)}
-                </td>
-              ))}
+          {MODEL_KEYS.map((m) => (
+            <tr key={m}>
+              <td className={TD_CLASS} style={{ color: MODEL_COLORS[m], fontWeight: 600 }}>{MODEL_SHORT[m]}</td>
+              <td className={TD_CLASS}>{cell(m, "rmse")}</td>
+              <td className={TD_CLASS}>{cell(m, "mae")}</td>
+              <td className={TD_CLASS}>{cell(m, "mape")}</td>
+              <td className={TD_CLASS}>{cell(m, "r2")}</td>
             </tr>
           ))}
         </tbody>
@@ -45,41 +38,37 @@ export function MetricsTable({ data, feature }: { data: StockArtifact; feature: 
   );
 }
 
-/** Same model with and without the transcript tone: does the extra input change the test R²? */
+/** Feature Set Comparison (ablation): each metric for price only and for price + transcript tone. */
 export function FeatureComparisonTable({ data }: { data: StockArtifact }) {
   const price = data.features.price.metrics;
-  const withTone = data.features["price+transcript"].metrics;
+  const tone = data.features["price+transcript"].metrics;
   return (
-    <div className="overflow-x-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
-      <table className="w-full min-w-[560px] text-sm">
-        <thead style={{ background: "var(--wash)", color: "var(--muted)" }}>
+    <div className="overflow-x-auto">
+      <table className={TABLE_CLASS}>
+        <thead>
           <tr>
-            <th className={TH}>Model</th>
-            <th className={TH}>R² price</th>
-            <th className={TH}>R² price + tone</th>
-            <th className={TH}>Change</th>
-            <th className={TH}>RMSE price</th>
-            <th className={TH}>RMSE price + tone</th>
+            <th className={TH_CLASS} rowSpan={2}>Model</th>
+            <th className={TH_CLASS} colSpan={2}>RMSE</th>
+            <th className={TH_CLASS} colSpan={2}>MAE</th>
+            <th className={TH_CLASS} colSpan={2}>MAPE %</th>
+            <th className={TH_CLASS} colSpan={2}>R²</th>
+          </tr>
+          <tr>
+            {["Price only", "Price + tone", "Price only", "Price + tone", "Price only", "Price + tone", "Price only", "Price + tone"].map((h, i) => (
+              <th key={`${h}-${i}`} className={TH_CLASS} style={{ fontWeight: 500, color: "var(--muted)" }}>{h}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {MODEL_KEYS.map((m) => {
-            const delta = withTone[m].r2 - price[m].r2;
-            return (
-              <tr key={m} className="border-t transition-colors hover:bg-[var(--wash)]" style={{ borderColor: "var(--border)" }}>
-                <td className="px-3 py-3 font-semibold" style={{ color: MODEL_COLORS[m] }}>{MODEL_LABELS[m]}</td>
-                <td className={TD}>{price[m].r2.toFixed(4)}</td>
-                <td className={TD}>{withTone[m].r2.toFixed(4)}</td>
-                <td className={TD}>
-                  <Badge tone={delta > 0 ? "good" : delta < 0 ? "bad" : "neutral"}>
-                    {delta >= 0 ? "+" : ""}{delta.toFixed(4)}
-                  </Badge>
-                </td>
-                <td className={TD}>{price[m].rmse.toFixed(2)}</td>
-                <td className={TD}>{withTone[m].rmse.toFixed(2)}</td>
-              </tr>
-            );
-          })}
+          {MODEL_KEYS.map((m) => (
+            <tr key={m}>
+              <td className={TD_CLASS} style={{ color: MODEL_COLORS[m], fontWeight: 600 }}>{MODEL_SHORT[m]}</td>
+              {(["rmse", "mae", "mape", "r2"] as const).flatMap((k) => [
+                <td key={`${m}-${k}-p`} className={TD_CLASS}>{price[m][k].toFixed(3)}</td>,
+                <td key={`${m}-${k}-t`} className={TD_CLASS}>{tone[m][k].toFixed(3)}</td>,
+              ])}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

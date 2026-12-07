@@ -6,9 +6,8 @@ import tsla from "@/data/results/TSLA.json";
 import type { StockArtifact } from "@/lib/types";
 
 /**
- * Serves the precomputed experiment artifacts produced by
- * ml/run.py (PyTorch). Static imports keep the JSON in the serverless
- * bundle, so this works on Vercel with no filesystem access.
+ * Serves the training results written by ml/run.py. Static imports keep the JSON
+ * in the serverless bundle, so this works on Vercel with no filesystem access.
  */
 const RESULTS: Record<string, StockArtifact> = {
   AAPL: aapl as unknown as StockArtifact,
@@ -22,7 +21,7 @@ export async function GET(request: NextRequest) {
   const artifact = RESULTS[symbol];
   if (!artifact) {
     return NextResponse.json(
-      { error: `No trained model results for "${symbol || "?"}". Available: ${Object.keys(RESULTS).join(", ")}.` },
+      { error: `No results for "${symbol || "?"}". Available: ${Object.keys(RESULTS).join(", ")}.` },
       { status: 404 },
     );
   }

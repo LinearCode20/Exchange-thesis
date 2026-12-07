@@ -1,4 +1,7 @@
+/** Shared types for the artifacts written by ml/run.py (data/results/<SYMBOL>.json). */
+
 export type ModelKey = "srnn" | "gru" | "lstm";
+export type FeatureKey = "price" | "price+transcript";
 
 export interface ModelMetrics {
   rmse: number;
@@ -7,50 +10,36 @@ export interface ModelMetrics {
   r2: number;
 }
 
-export interface TrainConfig {
-  window: number; // input window (trading days)
-  horizon: number; // future days projected
-  hidden: number; // recurrent hidden units
-  epochs: number;
-  batch: number;
-  lr: number;
-  splitPct: number; // train segment share (includes validation)
-  valPct?: number; // share of the train segment held out for validation (model selection)
-  clipNorm: number;
-  seed: number;
-}
-
-export interface StockStats {
-  annualVolPct: number;
-  totalChangePct: number;
-  minClose: number;
-  maxClose: number;
-}
-
-export interface SplitInfo {
-  trainRecords: number;
-  testRecords: number;
-  trainStart: string;
-  trainEnd: string;
-  testStart: string;
-  testEnd: string;
-}
-
-/**
- * Precomputed experiment artifact produced by ml/run.py and
- * served by /api/predict. One JSON file per stock in data/results/.
- */
-/** Feature set the primary results were trained on. */
-export type FeatureSet = "price" | "price+transcript";
-
-/** One earnings call, as used by the model (tone −1..+1). */
-export interface TranscriptCall {
+/** One earnings call, with the tone used by the model. */
+export interface CallRecord {
   year: number;
   quarter: number;
+  fiscalDateEnding: string;
+  /** Real report date from Alpha Vantage. The tone applies from the next trading day. */
   callDate: string;
-  dateSource: string;
-  tone: number;
+  reportTime: string;
+  positive: number;
+  negative: number;
   uncertainty: number;
+  /** Loughran–McDonald tone of the call: (positive − negative) / (positive + negative). */
+  toneRaw: number;
+  /** Tone relative to the company's earlier calls (z-score); null until 4 earlier calls exist. */
+  toneZ: number | null;
+  /** Value the model uses: toneZ clipped at ±3 and scaled to [−1, +1]; 0 when toneZ is null. */
+  tone: number;
+}
+
+/** Results for one input feature set. */
+export interface FeatureResult {
+  metrics: Record<ModelKey, ModelMetrics>;
+  /** Testing segment (last 20% of days): actual closes and each model's one-step predictions. */
+  test: {
+    dates: string[];
+    actual: number[];
+    srnn: number[];
+    gru: number[];
+    lstm: number[];
+  };
 }
 
 export interface StockArtifact {
@@ -58,70 +47,29 @@ export interface StockArtifact {
   companyName: string;
   currency: string;
   generatedAt: string;
-  config: TrainConfig;
-  features: FeatureSet;
-  transcriptCalls: TranscriptCall[];
+  framework: string;
+  config: {
+    window: number;
+    hidden: number;
+    epochs: number;
+    batch: number;
+    lr: number;
+    splitPct: number;
+    clipNorm: number;
+    seed: number;
+  };
   dataPeriod: { start: string; end: string; years: number };
   records: number;
-  split: SplitInfo;
-  history: {
-    dates: string[];
-    close: number[];
-    volume: number[];
+  split: {
+    trainRecords: number;
+    testRecords: number;
+    trainStart: string;
+    trainEnd: string;
+    testStart: string;
+    testEnd: string;
   };
-  metrics: Record<ModelKey, ModelMetrics>;
-  testSeries: {
-    dates: string[];
-    actual: number[];
-    srnn: number[];
-    gru: number[];
-    lstm: number[];
-  };
-  future: {
-    dates: string[];
-    srnn: number[];
-    gru: number[];
-    lstm: number[];
-  };
-  /** Ablation: same models trained on price only (null if not trained). */
-  metricsPriceOnly: Record<ModelKey, ModelMetrics> | null;
-  futurePriceOnly: { srnn: number[]; gru: number[]; lstm: number[] } | null;
-  testSeriesPriceOnly: { srnn: number[]; gru: number[]; lstm: number[] } | null;
-  /**
-   * Persistence baseline ("tomorrow = today"): not a trained model. Scored on the
-   * same test segment and with the same metric function as `metrics`.
-   */
-  persistence: ModelMetrics;
-  stats: StockStats;
-}
-
-export interface DatasetIndexStock {
-  symbol: string;
-  name: string;
-  records: number;
-  period: { start: string; end: string };
-  split: SplitInfo;
-  features: FeatureSet;
-  metrics: Record<ModelKey, ModelMetrics>;
-  metricsPriceOnly: Record<ModelKey, ModelMetrics> | null;
-  /** Persistence baseline on the same test segment (absent in indexes written before it was added). */
-  persistence?: ModelMetrics;
-  stats: StockStats;
-  generatedAt: string;
-}
-
-export interface DatasetIndex {
-  config: TrainConfig | null;
-  generatedAt: string;
-  stocks: DatasetIndexStock[];
-}
-
-export interface QuoteResponse {
-  symbol: string;
-  companyName: string;
-  currency: string;
-  price: number;
-  previousClose: number;
-  changePct: number;
-  marketTime: string;
+  history: { dates: string[]; close: number[]; volume: number[] };
+  calls: CallRecord[];
+  features: Record<FeatureKey, FeatureResult>;
+  stats: { annualVolPct: number; totalChangePct: number; minClose: number; maxClose: number };
 }

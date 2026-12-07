@@ -1,4 +1,4 @@
-"""Forecast accuracy metrics, computed on real (inverse-scaled) prices."""
+"""Prediction accuracy on the test segment, computed on real (inverse-scaled) prices."""
 
 from __future__ import annotations
 
@@ -25,8 +25,3 @@ def evaluate(actual, predicted) -> dict:
         "mape": round(mape, 4),
         "r2": round(r2, 4),
     }
-
-
-def persistence(actual, closes_before) -> dict:
-    """Naive baseline: tomorrow's price = today's price (the bar any model must beat)."""
-    return evaluate(actual, closes_before)

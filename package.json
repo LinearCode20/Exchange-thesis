@@ -8,7 +8,6 @@
     "start": "next start",
     "lint": "eslint",
     "train": "node scripts/build-tone.mjs && node scripts/py.mjs ml/run.py",
-    "track": "node scripts/py.mjs ml/track.py",
     "fetch-transcripts": "node scripts/fetch-transcripts.mjs",
     "build-tone": "node scripts/build-tone.mjs",
     "test:ml": "node scripts/py.mjs -m unittest discover -s ml -p \"test_*.py\""

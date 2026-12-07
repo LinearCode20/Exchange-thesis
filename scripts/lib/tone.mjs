@@ -1,68 +1,57 @@
 /**
- * Keyword-based tone scorer for earnings-call transcripts.
+ * Tone of an earnings-call transcript, from the Loughran & McDonald (2011)
+ * financial sentiment dictionary (data/dictionaries/lm-words.json).
  *
- * A compact, finance-oriented word list in the spirit of Loughran & McDonald
- * (positive / negative / uncertainty). It is a SUBSET written for this
- * thesis, not the full published dictionary — document that in the thesis.
+ * Raw tone      = (positive − negative) / (positive + negative), in [−1, +1]
+ *                 (0 when the text has no positive or negative financial words).
+ * Uncertainty   = uncertainty words / all words.
  *
- *   tone        = (pos − neg) / (pos + neg)     ∈ [−1, +1], 0 when no hits
- *   uncertainty = uncertain words / total words  ∈ [0, 1]
+ * The LM dictionary replaces the earlier hand-written keyword list. Words are
+ * counted only when they appear in the dictionary; no other keywords are used.
  *
  * Pure and deterministic: same text → same numbers.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
-const POSITIVE = new Set([
-  "achieve", "achieved", "advantage", "beat", "beats", "record", "strong",
-  "stronger", "strength", "growth", "grew", "growing", "improve", "improved",
-  "improvement", "increase", "increased", "gain", "gains", "exceed", "exceeded",
-  "outperform", "favorable", "successful", "success", "robust",
-  "upside", "accelerate", "accelerated", "momentum", "confident", "excellent",
-  "opportunity", "opportunities", "strengthen", "expand", "expanded", "healthy",
-]);
+const DICT_PATH = path.join(
+  path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))),
+  "data",
+  "dictionaries",
+  "lm-words.json",
+);
+const dict = JSON.parse(readFileSync(DICT_PATH, "utf8"));
+const POSITIVE = new Set(dict.positive);
+const NEGATIVE = new Set(dict.negative);
+const UNCERTAIN = new Set(dict.uncertainty);
 
-const NEGATIVE = new Set([
-  "adverse", "against", "challenge", "challenges", "challenging", "decline",
-  "declined", "declines", "decrease", "decreased", "deteriorate", "deteriorated",
-  "difficult", "difficulties", "fail", "failed", "failure", "headwind",
-  "headwinds", "impair", "impairment", "loss", "losses", "miss", "missed",
-  "negative", "pressure", "pressures", "shortfall", "slow", "slowdown",
-  "slowed", "weak", "weaker", "weakness", "worse", "worsened", "risk", "risks",
-  "lower", "drop", "dropped", "restructuring", "layoff", "layoffs",
-]);
-
-const UNCERTAIN = new Set([
-  "approximately", "assume", "assumes", "assuming", "believe", "could",
-  "depend", "depends", "doubt", "estimate", "estimated", "expect", "expects",
-  "hope", "may", "might", "possibly", "potential", "potentially", "predict",
-  "probable", "risk", "uncertain", "uncertainty", "unclear", "unknown", "would",
-]);
-
-/** Lowercase word tokens (letters only, so "beats," counts as "beats"). */
+/** Lowercase alphabetic tokens. Apostrophes are kept as word breaks ("company's" → "company", "s"). */
 function tokenize(text) {
   return text.toLowerCase().match(/[a-z]+/g) ?? [];
 }
 
 /**
  * @param {string} text  full transcript text
- * @returns {{ tone: number, uncertainty: number, pos: number, neg: number, words: number }}
+ * @returns {{ toneRaw: number, uncertainty: number, positive: number, negative: number, words: number }}
  */
 export function scoreTranscript(text) {
   const tokens = tokenize(text ?? "");
-  let pos = 0;
-  let neg = 0;
-  let unc = 0;
+  let positive = 0;
+  let negative = 0;
+  let uncertain = 0;
   for (const w of tokens) {
-    if (POSITIVE.has(w)) pos += 1;
-    if (NEGATIVE.has(w)) neg += 1;
-    if (UNCERTAIN.has(w)) unc += 1;
+    if (POSITIVE.has(w)) positive += 1;
+    if (NEGATIVE.has(w)) negative += 1;
+    if (UNCERTAIN.has(w)) uncertain += 1;
   }
-  const tone = pos + neg === 0 ? 0 : (pos - neg) / (pos + neg);
-  const uncertainty = tokens.length === 0 ? 0 : unc / tokens.length;
+  const toneRaw = positive + negative === 0 ? 0 : (positive - negative) / (positive + negative);
+  const uncertainty = tokens.length === 0 ? 0 : uncertain / tokens.length;
   return {
-    tone: Math.round(tone * 1000) / 1000,
+    toneRaw: Math.round(toneRaw * 1000) / 1000,
     uncertainty: Math.round(uncertainty * 100000) / 100000,
-    pos,
-    neg,
+    positive,
+    negative,
     words: tokens.length,
   };
 }

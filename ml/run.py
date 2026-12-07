@@ -1,14 +1,12 @@
-"""Command-line entry point for the Python (PyTorch) training pipeline.
+"""Command-line entry point: trains SRNN, GRU and LSTM (PyTorch) for each stock and feature set.
 
-Examples (run from the project root):
+Run from the project root:
     python ml/run.py                          # all stocks, both feature sets
     python ml/run.py --stock AAPL --epochs 2  # quick smoke test
     python ml/run.py --features price         # price-only run only
 
-Output goes to data/results/ by default, which is what the dashboard reads
-(/api/predict, /api/dataset-index) and what ml/track.py snapshots from.
-The archived JavaScript results live in data/results-js-archive/ and are not used.
-Pass --out-dir to write an experimental run somewhere else without touching the dashboard."""
+Output: data/results/<SYMBOL>.json, which the dashboard reads through /api/predict.
+Pass --out-dir to write a run somewhere else without touching the dashboard."""
 
 from __future__ import annotations
 
@@ -38,8 +36,6 @@ def parse_args(argv=None):
                    help="feature set (repeatable); default: both")
     p.add_argument("--kinds", default=",".join(MODEL_KINDS), help="comma list: srnn,gru,lstm")
     p.add_argument("--epochs", type=int, default=DEFAULT.epochs)
-    p.add_argument("--val-pct", type=int, default=DEFAULT.val_pct,
-                   help="validation share of the train segment; 0 = no validation (JS-style: last epoch)")
     p.add_argument("--out-dir", default=str(DEFAULT_OUT))
     return p.parse_args(argv)
 
@@ -51,10 +47,10 @@ def set_seeds(seed: int) -> None:
 
 
 def main(argv=None) -> int:
-    # Windows consoles default to cp1252; make sure arrows and dashes print.
-    if hasattr(sys.stdout, "reconfigure"):
+    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles default to cp1252
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
+
     symbols = [s.upper() for s in (args.stock or list(STOCKS))]
     unknown = [s for s in symbols if s not in STOCKS]
     if unknown:
@@ -63,39 +59,21 @@ def main(argv=None) -> int:
 
     feature_keys = args.features or list(FEATURE_SETS)
     kinds = tuple(k.strip().lower() for k in args.kinds.split(",") if k.strip())
-    cfg = replace(DEFAULT, epochs=args.epochs, val_pct=args.val_pct)
+    cfg = replace(DEFAULT, epochs=args.epochs)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"PyTorch {torch.__version__} | window {cfg.window}, hidden {cfg.hidden}, "
-          f"epochs {cfg.epochs}, split {cfg.split_pct}/{100 - cfg.split_pct}, features: {feature_keys}")
+    print(f"PyTorch {torch.__version__} | window {cfg.window}, hidden {cfg.hidden}, epochs {cfg.epochs}, "
+          f"split {cfg.split_pct}/{100 - cfg.split_pct} (train/test), features: {feature_keys}")
 
-    index = []
     for symbol in symbols:
         set_seeds(cfg.seed)
         artifact = train_stock(symbol, STOCKS[symbol], cfg, feature_keys, kinds)
         path = out_dir / f"{symbol}.json"
         path.write_text(json.dumps(artifact), encoding="utf-8")
         print(f"  wrote {path} ({path.stat().st_size // 1024} KB)")
-        index.append({
-            "symbol": symbol,
-            "name": artifact["companyName"],
-            "records": artifact["records"],
-            "period": {"start": artifact["dataPeriod"]["start"], "end": artifact["dataPeriod"]["end"]},
-            "split": artifact["split"],
-            "features": artifact["features"],
-            "metrics": artifact["metrics"],
-            "metricsPriceOnly": artifact["metricsPriceOnly"],
-            "persistence": artifact["persistence"],  # baseline, same test segment as metrics
-            "stats": artifact["stats"],
-            "generatedAt": artifact["generatedAt"],
-        })
 
-    (out_dir / "_index.json").write_text(
-        json.dumps({"config": cfg.to_json(), "generatedAt": index[-1]["generatedAt"], "stocks": index}),
-        encoding="utf-8",
-    )
-    print(f"\nDone. {len(index)} stock(s). Output: {out_dir}")
+    print(f"\nDone. {len(symbols)} stock(s). Output: {out_dir}")
     return 0
 
 

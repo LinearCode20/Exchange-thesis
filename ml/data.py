@@ -1,7 +1,7 @@
 """Data loading: Yahoo Finance daily closes, and the earnings-call tone per trading day.
 
-No future information is used: a call dated D changes the tone only from the
-trading day AFTER D onward (see daily_tone)."""
+No future information is used: a call with report date D changes the tone only from
+the trading day AFTER D onward (see daily_tone)."""
 
 from __future__ import annotations
 
@@ -25,10 +25,7 @@ UA = (
 
 def fetch_ten_year_chart(symbol: str, attempts: int = 4) -> dict:
     """10 years of daily candles from Yahoo's chart endpoint (retries on failure)."""
-    url = (
-        "https://query1.finance.yahoo.com/v8/finance/chart/"
-        f"{quote(symbol)}?range=10y&interval=1d"
-    )
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(symbol)}?range=10y&interval=1d"
     last_error: Exception | None = None
     for _ in range(attempts):
         try:
@@ -62,7 +59,7 @@ def build_series(chart: dict) -> list[tuple[str, float, float]]:
 
 
 def load_calls(symbol: str) -> list[dict]:
-    """Tone per earnings call, written by scripts/build-tone.mjs."""
+    """Earnings calls with their tone, written by scripts/build-tone.mjs (oldest first)."""
     path = TRANSCRIPT_DIR / f"{symbol}.tone.json"
     if not path.exists():
         return []
@@ -72,9 +69,9 @@ def load_calls(symbol: str) -> list[dict]:
 def daily_tone(dates: list[str], calls: list[dict]) -> np.ndarray:
     """Tone value for each trading day.
 
-    A call dated D only counts from trading days strictly after D (the market
-    must see the results first). The value is held until the next call. Days
-    before the first call are neutral (0)."""
+    A call with report date D only counts from trading days strictly after D (the
+    market must see the results first). The value is held until the next call.
+    Days before the first call are neutral (0)."""
     ordered = sorted(calls, key=lambda c: c["callDate"])
     out = np.zeros(len(dates))
     current = 0.0

@@ -1,71 +1,141 @@
 import type { ReactNode } from "react";
+import type { ModelKey } from "@/lib/types";
 
-/** White rounded card used for every panel of the dashboard. */
+/** White panel with a title, optional subtitle and optional right-side action. */
 export function Card({
+  title,
+  subtitle,
+  action,
   children,
   className = "",
 }: {
+  title?: string;
+  subtitle?: ReactNode;
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <div
-      className={`rounded-xl p-5 ${className}`}
+    <section
+      className={`rounded-2xl p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_1px_3px_rgba(16,24,40,0.06)] sm:p-6 ${className}`}
       style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
     >
+      {(title || action) && (
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            {title && <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>{title}</h2>}
+            {subtitle && <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{subtitle}</p>}
+          </div>
+          {action}
+        </div>
+      )}
       {children}
+    </section>
+  );
+}
+
+/** Small stat tile for the summary row. */
+export function Kpi({
+  label,
+  value,
+  hint,
+  accent,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  accent?: string;
+}) {
+  return (
+    <div
+      className="rounded-2xl p-4"
+      style={{ background: "var(--surface)", border: "1px solid var(--border)", borderLeft: `4px solid ${accent ?? "var(--primary)"}` }}
+    >
+      <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--muted)" }}>{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums" style={{ color: "var(--ink)" }}>{value}</p>
+      {hint && <p className="mt-0.5 text-xs" style={{ color: "var(--muted)" }}>{hint}</p>}
     </div>
   );
 }
 
-export function CardTitle({ children }: { children: ReactNode }) {
-  return <h2 className="text-base font-semibold">{children}</h2>;
-}
-
-/** Dashed line swatch for chart legends. */
-export function LineSwatch({ color, dashed = false }: { color: string; dashed?: boolean }) {
+/** Pill-style single choice control. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string; color?: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+}) {
   return (
-    <span
-      aria-hidden
-      className="inline-block h-0.5 w-5 rounded-full"
-      style={{
-        background: dashed
-          ? `repeating-linear-gradient(90deg, ${color} 0 4px, transparent 4px 7px)`
-          : color,
-      }}
-    />
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-xl p-1" style={{ background: "var(--wash)", border: "1px solid var(--border)" }}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.value)}
+            className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
+            style={{
+              background: active ? "var(--surface)" : "transparent",
+              color: active ? "var(--ink)" : "var(--muted)",
+              boxShadow: active ? "0 1px 2px rgba(16,24,40,0.08)" : "none",
+            }}
+          >
+            {o.color && <span className="h-2 w-2 rounded-full" style={{ background: o.color }} />}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-export const MODEL_COLORS = {
-  srnn: "#3b82f6", // baseline — blue
-  gru: "#22c55e", // proposed — green
-  lstm: "#ef4444", // proposed — red
-  hist: "#111827", // historical — near black
-} as const;
+/** Coloured tag, used for errors and deltas. */
+export function Badge({ children, tone }: { children: ReactNode; tone: "good" | "bad" | "neutral" }) {
+  const palette = {
+    good: { bg: "#ecfdf5", fg: "#047857" },
+    bad: { bg: "#fef2f2", fg: "#b91c1c" },
+    neutral: { bg: "var(--wash)", fg: "var(--ink-2)" },
+  }[tone];
+  return (
+    <span className="inline-block rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums" style={{ background: palette.bg, color: palette.fg }}>
+      {children}
+    </span>
+  );
+}
 
-export const MODEL_LABELS = {
-  srnn: "SRNN (Baseline)",
-  gru: "GRU (Proposed)",
-  lstm: "LSTM (Proposed)",
-} as const;
+export const MODEL_COLORS: Record<ModelKey, string> = {
+  srnn: "var(--srnn)",
+  gru: "var(--gru)",
+  lstm: "var(--lstm)",
+};
 
-/**
- * Persistence baseline ("tomorrow = today"). Not a neural network and not in the
- * model selector: neutral grey and a hatched fill keep it visually apart.
- */
-export const BASELINE_COLOR = "#6b7280";
-export const BASELINE_LABEL = "Persistence Baseline";
-export const BASELINE_SUB = "Tomorrow = Today";
+export const MODEL_LABELS: Record<ModelKey, string> = {
+  srnn: "SRNN (baseline)",
+  gru: "GRU",
+  lstm: "LSTM",
+};
+
+export const MODEL_SHORT: Record<ModelKey, string> = { srnn: "SRNN", gru: "GRU", lstm: "LSTM" };
+
+export const MODEL_KEYS: ModelKey[] = ["srnn", "gru", "lstm"];
 
 export const money = (v: number) =>
-  `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
 export const fmtInt = (v: number) => v.toLocaleString("en-US");
 
 export const fmtDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+export const fmtShortDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
+
+export const fmtPct = (v: number, digits = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;

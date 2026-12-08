@@ -1,0 +1,5 @@
+{
+  "start": "2016-12-01",
+  "end": "2026-12-01",
+  "note": "Fixed study period. start is inclusive, end is exclusive. Every script reads this file. Changing it requires re-running ml/download_prices.py, npm run build-tone and npm run train."
+}

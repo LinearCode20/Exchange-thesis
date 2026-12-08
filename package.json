@@ -10,7 +10,11 @@
     "train": "node scripts/build-tone.mjs && node scripts/py.mjs ml/run.py",
     "fetch-transcripts": "node scripts/fetch-transcripts.mjs",
     "build-tone": "node scripts/build-tone.mjs",
-    "test:ml": "node scripts/py.mjs -m unittest discover -s ml -p \"test_*.py\""
+    "test:ml": "node scripts/py.mjs -m unittest discover -s ml -p \"test_*.py\"",
+    "download-prices": "node scripts/py.mjs ml/download_prices.py",
+    "tune": "node scripts/py.mjs ml/tune.py",
+    "verify-transcripts": "node scripts/verify-transcripts.mjs",
+    "fetch-earnings-dates": "node scripts/fetch-earnings-dates.mjs"
   },
   "dependencies": {
     "next": "16.3.3",

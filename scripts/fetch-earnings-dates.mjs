@@ -3,7 +3,7 @@
  * and caches them in data/earnings/<SYMBOL>.json as
  *   [{ fiscalDateEnding, reportedDate, reportTime }]
  *
- * These dates replace the old "quarter end + 45 days" estimate. One request per stock.
+ * One request per stock. These dates are the call dates used everywhere in the project.
  * Needs ALPHAVANTAGE_API_KEY in .env.local (never printed or committed).
  *
  * Usage: node scripts/fetch-earnings-dates.mjs

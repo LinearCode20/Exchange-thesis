@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { scoreTranscript } from "./lib/tone.mjs";
-import { fiscalQuarterEnd } from "./lib/fiscal.mjs";
+import { fiscalQuarterEnd, quarterList } from "./lib/fiscal.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const TRANSCRIPT_ROOT = path.join(ROOT, "data", "transcripts");
@@ -51,6 +51,7 @@ function loadReportDates(symbol) {
 /** Scored calls for one stock, oldest first, with the relative (z-score) tone filled in. */
 function buildSymbol(symbol) {
   const dir = path.join(TRANSCRIPT_ROOT, symbol);
+  const inPeriod = new Set(quarterList(symbol).map((q) => `${q.year}Q${q.quarter}`));
   const reportDates = loadReportDates(symbol);
   const calls = [];
   let noText = 0;
@@ -59,6 +60,7 @@ function buildSymbol(symbol) {
 
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
     const cached = JSON.parse(readFileSync(path.join(dir, file), "utf8"));
+    if (!inPeriod.has(`${cached.year}Q${cached.quarter}`)) continue; // outside the fixed study period
     const text = extractText(cached.raw?.transcript ?? cached.raw);
     if (!text.trim()) {
       noText += 1;
@@ -116,6 +118,16 @@ function main() {
       console.log(`${symbol}: no cached transcripts, keeping existing ${path.relative(ROOT, out)}`);
       continue;
     }
+
+    // Which expected fiscal quarters have no usable call? Listed explicitly, never filled with zeros.
+    const have = new Set(calls.map((c) => `${c.year}Q${c.quarter}`));
+    const expected = quarterList(symbol).map((q) => `${q.year}Q${q.quarter}`);
+    const missing = expected.filter((q) => !have.has(q));
+    const warnings = [];
+    if (missing.length) warnings.push(`${missing.length} of ${expected.length} fiscal quarters have no usable call: ${missing.join(", ")}`);
+    if (noText) warnings.push(`${noText} transcript(s) had no text`);
+    if (noDate) warnings.push(`${noDate} transcript(s) had no matching report date (not used)`);
+
     writeFileSync(out, JSON.stringify({
       symbol,
       generatedAt: new Date().toISOString(),
@@ -124,13 +136,15 @@ function main() {
         raw: "(positive - negative) / (positive + negative)",
         relative: `z-score vs earlier calls of the same company (min ${MIN_HISTORY}), clipped at ±${Z_CLIP}σ, scaled to [-1, 1]`,
       },
+      coverage: { expected: expected.length, available: calls.length, missing, warnings },
       calls,
     }, null, 2));
+
     const scored = calls.filter((c) => c.toneZ !== null).length;
     console.log(
-      `${symbol}: ${calls.length} calls with a reported date (${scored} with relative tone); ` +
-        `skipped ${noText} without text and ${noDate} without a reported date → ${path.relative(ROOT, out)}`,
+      `${symbol}: ${calls.length}/${expected.length} calls with a reported date (${scored} with relative tone) → ${path.relative(ROOT, out)}`,
     );
+    for (const w of warnings) console.log(`  WARNING ${symbol}: ${w}`);
   }
 }
 

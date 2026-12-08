@@ -1,28 +1,26 @@
-"""Command-line entry point: trains SRNN, GRU and LSTM (PyTorch) for each stock and feature set.
+"""Train SRNN, GRU and LSTM (PyTorch) for each stock, feature set and seed.
 
 Run from the project root:
-    python ml/run.py                          # all stocks, both feature sets
-    python ml/run.py --stock AAPL --epochs 2  # quick smoke test
+    python ml/run.py                          # all stocks, both feature sets, 5 seeds
+    python ml/run.py --stock AAPL --seeds 42  # quick smoke test
     python ml/run.py --features price         # price-only run only
 
-Output: data/results/<SYMBOL>.json, which the dashboard reads through /api/predict.
-Pass --out-dir to write a run somewhere else without touching the dashboard."""
+Prices come from data/prices/ (run ml/download_prices.py first).
+Output: data/results/<SYMBOL>.json, which the dashboard reads through /api/predict."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import random
 import sys
 from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # allow `python ml/run.py` from the root
 
-from config import DEFAULT, FEATURE_SETS, STOCKS  # noqa: E402
+from config import DEFAULT, FEATURE_SETS, SEEDS, STOCKS  # noqa: E402
 from pipeline import MODEL_KINDS, train_stock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,15 +33,12 @@ def parse_args(argv=None):
     p.add_argument("--features", choices=list(FEATURE_SETS), action="append",
                    help="feature set (repeatable); default: both")
     p.add_argument("--kinds", default=",".join(MODEL_KINDS), help="comma list: srnn,gru,lstm")
+    p.add_argument("--seeds", default=",".join(str(s) for s in SEEDS), help="comma list of seeds")
     p.add_argument("--epochs", type=int, default=DEFAULT.epochs)
+    p.add_argument("--hidden", type=int, default=DEFAULT.hidden)
+    p.add_argument("--lr", type=float, default=DEFAULT.lr)
     p.add_argument("--out-dir", default=str(DEFAULT_OUT))
     return p.parse_args(argv)
-
-
-def set_seeds(seed: int) -> None:
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
 
 
 def main(argv=None) -> int:
@@ -59,16 +54,17 @@ def main(argv=None) -> int:
 
     feature_keys = args.features or list(FEATURE_SETS)
     kinds = tuple(k.strip().lower() for k in args.kinds.split(",") if k.strip())
-    cfg = replace(DEFAULT, epochs=args.epochs)
+    seeds = tuple(int(s) for s in args.seeds.split(",") if s.strip())
+    cfg = replace(DEFAULT, epochs=args.epochs, hidden=args.hidden, lr=args.lr)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"PyTorch {torch.__version__} | window {cfg.window}, hidden {cfg.hidden}, epochs {cfg.epochs}, "
-          f"split {cfg.split_pct}/{100 - cfg.split_pct} (train/test), features: {feature_keys}")
+          f"batch {cfg.batch}, lr {cfg.lr} | train 70% / validation 10% / test 20% | "
+          f"seeds {list(seeds)} | features {feature_keys}")
 
     for symbol in symbols:
-        set_seeds(cfg.seed)
-        artifact = train_stock(symbol, STOCKS[symbol], cfg, feature_keys, kinds)
+        artifact = train_stock(symbol, STOCKS[symbol], cfg, feature_keys, kinds, seeds)
         path = out_dir / f"{symbol}.json"
         path.write_text(json.dumps(artifact), encoding="utf-8")
         print(f"  wrote {path} ({path.stat().st_size // 1024} KB)")

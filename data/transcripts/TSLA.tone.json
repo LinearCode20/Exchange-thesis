@@ -1,42 +1,18 @@
 {
   "symbol": "TSLA",
-  "generatedAt": "2026-12-07T09:32:23.789Z",
+  "generatedAt": "2026-12-08T13:17:14.680Z",
   "method": {
     "dictionary": "Loughran & McDonald (2011) master dictionary",
     "raw": "(positive - negative) / (positive + negative)",
     "relative": "z-score vs earlier calls of the same company (min 4), clipped at ±3σ, scaled to [-1, 1]"
   },
+  "coverage": {
+    "expected": 40,
+    "available": 40,
+    "missing": [],
+    "warnings": []
+  },
   "calls": [
-    {
-      "year": 2016,
-      "quarter": 2,
-      "fiscalDateEnding": "2016-06-30",
-      "callDate": "2016-08-03",
-      "dateSource": "alphavantage-EARNINGS",
-      "reportTime": "post-market",
-      "positive": 110,
-      "negative": 94,
-      "words": 8377,
-      "uncertainty": 0.00824,
-      "toneRaw": 0.078,
-      "toneZ": null,
-      "tone": 0
-    },
-    {
-      "year": 2016,
-      "quarter": 3,
-      "fiscalDateEnding": "2016-09-30",
-      "callDate": "2016-10-26",
-      "dateSource": "alphavantage-EARNINGS",
-      "reportTime": "post-market",
-      "positive": 147,
-      "negative": 109,
-      "words": 8767,
-      "uncertainty": 0.01289,
-      "toneRaw": 0.148,
-      "toneZ": null,
-      "tone": 0
-    },
     {
       "year": 2016,
       "quarter": 4,
@@ -79,8 +55,8 @@
       "words": 7975,
       "uncertainty": 0.01116,
       "toneRaw": 0.026,
-      "toneZ": -0.646,
-      "tone": -0.215
+      "toneZ": null,
+      "tone": 0
     },
     {
       "year": 2017,
@@ -94,8 +70,8 @@
       "words": 5945,
       "uncertainty": 0.0106,
       "toneRaw": -0.157,
-      "toneZ": -2.887,
-      "tone": -0.962
+      "toneZ": null,
+      "tone": 0
     },
     {
       "year": 2017,
@@ -109,8 +85,8 @@
       "words": 9012,
       "uncertainty": 0.01443,
       "toneRaw": 0.171,
-      "toneZ": 1.186,
-      "tone": 0.395
+      "toneZ": 1.438,
+      "tone": 0.479
     },
     {
       "year": 2018,
@@ -124,8 +100,8 @@
       "words": 6932,
       "uncertainty": 0.01183,
       "toneRaw": 0.068,
-      "toneZ": 0.131,
-      "tone": 0.044
+      "toneZ": 0.297,
+      "tone": 0.099
     },
     {
       "year": 2018,
@@ -139,8 +115,8 @@
       "words": 4099,
       "uncertainty": 0.00951,
       "toneRaw": 0.354,
-      "toneZ": 2.725,
-      "tone": 0.908
+      "toneZ": 2.641,
+      "tone": 0.88
     },
     {
       "year": 2018,
@@ -154,8 +130,8 @@
       "words": 4400,
       "uncertainty": 0.01091,
       "toneRaw": 0.265,
-      "toneZ": 1.237,
-      "tone": 0.412
+      "toneZ": 1.129,
+      "tone": 0.376
     },
     {
       "year": 2018,
@@ -169,8 +145,8 @@
       "words": 7974,
       "uncertainty": 0.01204,
       "toneRaw": 0.25,
-      "toneZ": 0.988,
-      "tone": 0.329
+      "toneZ": 0.889,
+      "tone": 0.296
     },
     {
       "year": 2019,
@@ -184,8 +160,8 @@
       "words": 8102,
       "uncertainty": 0.01012,
       "toneRaw": 0.06,
-      "toneZ": -0.402,
-      "tone": -0.134
+      "toneZ": -0.37,
+      "tone": -0.123
     },
     {
       "year": 2019,
@@ -199,8 +175,8 @@
       "words": 8642,
       "uncertainty": 0.00833,
       "toneRaw": 0.336,
-      "toneZ": 1.591,
-      "tone": 0.53
+      "toneZ": 1.446,
+      "tone": 0.482
     },
     {
       "year": 2019,
@@ -214,8 +190,8 @@
       "words": 8230,
       "uncertainty": 0.00802,
       "toneRaw": 0.312,
-      "toneZ": 1.23,
-      "tone": 0.41
+      "toneZ": 1.11,
+      "tone": 0.37
     },
     {
       "year": 2019,
@@ -229,8 +205,8 @@
       "words": 5752,
       "uncertainty": 0.01026,
       "toneRaw": 0.389,
-      "toneZ": 1.639,
-      "tone": 0.546
+      "toneZ": 1.488,
+      "tone": 0.496
     },
     {
       "year": 2020,
@@ -244,8 +220,8 @@
       "words": 7588,
       "uncertainty": 0.00883,
       "toneRaw": 0.207,
-      "toneZ": 0.298,
-      "tone": 0.099
+      "toneZ": 0.236,
+      "tone": 0.079
     },
     {
       "year": 2020,
@@ -259,8 +235,8 @@
       "words": 7490,
       "uncertainty": 0.00908,
       "toneRaw": 0.37,
-      "toneZ": 1.357,
-      "tone": 0.452
+      "toneZ": 1.234,
+      "tone": 0.411
     },
     {
       "year": 2020,
@@ -274,8 +250,8 @@
       "words": 6853,
       "uncertainty": 0.01109,
       "toneRaw": 0.228,
-      "toneZ": 0.339,
-      "tone": 0.113
+      "toneZ": 0.271,
+      "tone": 0.09
     },
     {
       "year": 2020,
@@ -289,8 +265,8 @@
       "words": 2303,
       "uncertainty": 0.00912,
       "toneRaw": 0.417,
-      "toneZ": 1.573,
-      "tone": 0.524
+      "toneZ": 1.449,
+      "tone": 0.483
     },
     {
       "year": 2021,
@@ -304,8 +280,8 @@
       "words": 7809,
       "uncertainty": 0.01088,
       "toneRaw": 0.154,
-      "toneZ": -0.233,
-      "tone": -0.078
+      "toneZ": -0.279,
+      "tone": -0.093
     },
     {
       "year": 2021,
@@ -319,8 +295,8 @@
       "words": 7204,
       "uncertainty": 0.01069,
       "toneRaw": 0.035,
-      "toneZ": -1.002,
-      "tone": -0.334
+      "toneZ": -1.018,
+      "tone": -0.339
     },
     {
       "year": 2021,
@@ -334,8 +310,8 @@
       "words": 8925,
       "uncertainty": 0.00975,
       "toneRaw": 0.127,
-      "toneZ": -0.356,
-      "tone": -0.119
+      "toneZ": -0.387,
+      "tone": -0.129
     },
     {
       "year": 2021,
@@ -349,8 +325,8 @@
       "words": 5404,
       "uncertainty": 0.01129,
       "toneRaw": 0.143,
-      "toneZ": -0.24,
-      "tone": -0.08
+      "toneZ": -0.274,
+      "tone": -0.091
     },
     {
       "year": 2022,
@@ -364,8 +340,8 @@
       "words": 7618,
       "uncertainty": 0.01339,
       "toneRaw": 0.032,
-      "toneZ": -0.991,
-      "tone": -0.33
+      "toneZ": -0.997,
+      "tone": -0.332
     },
     {
       "year": 2022,
@@ -379,8 +355,8 @@
       "words": 8792,
       "uncertainty": 0.01012,
       "toneRaw": 0.05,
-      "toneZ": -0.828,
-      "tone": -0.276
+      "toneZ": -0.834,
+      "tone": -0.278
     },
     {
       "year": 2022,
@@ -394,8 +370,8 @@
       "words": 6634,
       "uncertainty": 0.01266,
       "toneRaw": 0.205,
-      "toneZ": 0.264,
-      "tone": 0.088
+      "toneZ": 0.224,
+      "tone": 0.075
     },
     {
       "year": 2022,
@@ -409,8 +385,8 @@
       "words": 6977,
       "uncertainty": 0.01505,
       "toneRaw": 0.174,
-      "toneZ": 0.042,
-      "tone": 0.014
+      "toneZ": 0.009,
+      "tone": 0.003
     },
     {
       "year": 2023,
@@ -424,8 +400,8 @@
       "words": 7332,
       "uncertainty": 0.012,
       "toneRaw": 0.128,
-      "toneZ": -0.287,
-      "tone": -0.096
+      "toneZ": -0.309,
+      "tone": -0.103
     },
     {
       "year": 2023,
@@ -439,8 +415,8 @@
       "words": 7134,
       "uncertainty": 0.01177,
       "toneRaw": 0.249,
-      "toneZ": 0.597,
-      "tone": 0.199
+      "toneZ": 0.55,
+      "tone": 0.183
     },
     {
       "year": 2023,
@@ -454,8 +430,8 @@
       "words": 6436,
       "uncertainty": 0.01305,
       "toneRaw": 0.196,
-      "toneZ": 0.194,
-      "tone": 0.065
+      "toneZ": 0.158,
+      "tone": 0.053
     },
     {
       "year": 2023,
@@ -469,8 +445,8 @@
       "words": 7392,
       "uncertainty": 0.01001,
       "toneRaw": 0.245,
-      "toneZ": 0.557,
-      "tone": 0.186
+      "toneZ": 0.512,
+      "tone": 0.171
     },
     {
       "year": 2024,
@@ -484,8 +460,8 @@
       "words": 6364,
       "uncertainty": 0.00786,
       "toneRaw": 0.178,
-      "toneZ": 0.038,
-      "tone": 0.013
+      "toneZ": 0.007,
+      "tone": 0.002
     },
     {
       "year": 2024,
@@ -499,8 +475,8 @@
       "words": 7170,
       "uncertainty": 0.00921,
       "toneRaw": 0.077,
-      "toneZ": -0.739,
-      "tone": -0.246
+      "toneZ": -0.752,
+      "tone": -0.251
     },
     {
       "year": 2024,
@@ -514,8 +490,8 @@
       "words": 4560,
       "uncertainty": 0.00724,
       "toneRaw": 0.366,
-      "toneZ": 1.517,
-      "tone": 0.506
+      "toneZ": 1.454,
+      "tone": 0.485
     },
     {
       "year": 2024,
@@ -529,8 +505,8 @@
       "words": 6512,
       "uncertainty": 0.0106,
       "toneRaw": 0.105,
-      "toneZ": -0.54,
-      "tone": -0.18
+      "toneZ": -0.557,
+      "tone": -0.186
     },
     {
       "year": 2025,
@@ -544,7 +520,7 @@
       "words": 6487,
       "uncertainty": 0.0131,
       "toneRaw": 0.007,
-      "toneZ": -1.283,
+      "toneZ": -1.284,
       "tone": -0.428
     },
     {
@@ -559,8 +535,8 @@
       "words": 5596,
       "uncertainty": 0.01269,
       "toneRaw": 0.231,
-      "toneZ": 0.47,
-      "tone": 0.157
+      "toneZ": 0.436,
+      "tone": 0.145
     },
     {
       "year": 2025,
@@ -574,8 +550,8 @@
       "words": 8343,
       "uncertainty": 0.00791,
       "toneRaw": 0.285,
-      "toneZ": 0.879,
-      "tone": 0.293
+      "toneZ": 0.836,
+      "tone": 0.279
     },
     {
       "year": 2025,
@@ -589,8 +565,8 @@
       "words": 8072,
       "uncertainty": 0.00991,
       "toneRaw": 0.19,
-      "toneZ": 0.124,
-      "tone": 0.041
+      "toneZ": 0.096,
+      "tone": 0.032
     },
     {
       "year": 2026,
@@ -604,8 +580,8 @@
       "words": 6564,
       "uncertainty": 0.0099,
       "toneRaw": 0.148,
-      "toneZ": -0.207,
-      "tone": -0.069
+      "toneZ": -0.228,
+      "tone": -0.076
     },
     {
       "year": 2026,
@@ -619,8 +595,8 @@
       "words": 6074,
       "uncertainty": 0.00741,
       "toneRaw": 0.188,
-      "toneZ": 0.113,
-      "tone": 0.038
+      "toneZ": 0.087,
+      "tone": 0.029
     },
     {
       "year": 2026,
@@ -634,8 +610,8 @@
       "words": 8108,
       "uncertainty": 0.00876,
       "toneRaw": 0.195,
-      "toneZ": 0.168,
-      "tone": 0.056
+      "toneZ": 0.141,
+      "tone": 0.047
     }
   ]
 }

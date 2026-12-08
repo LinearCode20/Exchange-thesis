@@ -152,9 +152,3 @@ def tone_coverage(dates: list[str], calls: list[dict], expected_quarters: int | 
         print(f"  WARNING: {w}")
     return info
 
-
-def build_features(closes_scaled: np.ndarray, tone: np.ndarray, n_features: int) -> np.ndarray:
-    """Rows = trading days. Column 0 = scaled close; column 1 (optional) = tone."""
-    if n_features == 1:
-        return closes_scaled.reshape(-1, 1)
-    return np.column_stack([closes_scaled, tone])

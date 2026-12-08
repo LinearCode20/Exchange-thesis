@@ -17,6 +17,16 @@ export interface Selection {
 
 type Loaded = { symbol: string; data?: StockArtifact; error?: string };
 
+/** True when a results file has every field the current dashboard reads (older files do not). */
+function isCurrentResult(d: StockArtifact): boolean {
+  return (
+    Array.isArray(d.seeds) &&
+    Array.isArray(d.calls) &&
+    Boolean(d.transcriptCoverage?.warnings) &&
+    Object.values(d.features ?? {}).every((f) => Boolean(f.metricsStd) && Boolean(f.loss) && Boolean(f.perSeed))
+  );
+}
+
 /**
  * Shows one stock's results. When another stock is picked, the previous results stay on screen
  * (dimmed) until the new ones arrive, so the page never goes blank and the layout never jumps.
@@ -48,6 +58,16 @@ export default function StockView({ symbol, selection }: { symbol: string; selec
   if (loaded.error) return <Section><p className="text-sm" style={{ color: "#dc2626" }}>{loaded.error}</p></Section>;
 
   const stale = loaded.symbol !== symbol;
+  if (!isCurrentResult(loaded.data!)) {
+    return (
+      <Section>
+        <p className="text-sm" style={{ color: "var(--ink-2)" }}>
+          The results for <b>{symbol}</b> are from an earlier training run and are being updated. Run
+          <code className="mx-1">npm run train</code> to regenerate them.
+        </p>
+      </Section>
+    );
+  }
   return (
     <div
       aria-busy={stale}

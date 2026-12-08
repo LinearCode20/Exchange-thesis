@@ -5,7 +5,12 @@ Chronological layout (see config.py):
     validation = days [val_start, train_end)     chooses the best epoch (and tunes hyperparameters)
     testing    = days [train_end, n)             reported once per run; never used for any choice
 
-* The MinMax scaler is fitted on the training days only.
+Scaling is done per input window: for the prediction of day i, the 60 days before it are scaled
+to [0, 1] with THEIR OWN min and max, and the target (close of day i) is scaled with the same two
+numbers. The prediction is turned back into a price with those numbers. Only past data is used, so
+no future information leaks in, and prices that move outside the training range (for example a long
+rally) stay representable.
+
 * Every testing day is predicted one step ahead from the `window` real trading days before it.
 * The tone of a day only uses calls whose report date is before that day (data.daily_tone).
 * Each model is trained with several seeds (config.SEEDS); the reported numbers are mean ± std.
@@ -23,11 +28,12 @@ import torch
 import torch.nn as nn
 
 from config import EXPECTED_QUARTERS, SEEDS, Config, MODEL_SEED_OFFSET
-from data import build_features, daily_tone, load_calls, load_prices, tone_coverage
+from data import daily_tone, load_calls, load_prices, tone_coverage
 from metrics import evaluate
 from models import RecurrentRegressor
 
 MODEL_KINDS = ("srnn", "gru", "lstm")
+MIN_RANGE = 1e-8  # a flat window (max == min) is scaled with range 1 instead of dividing by zero
 
 
 def split_bounds(n: int, cfg: Config) -> tuple[int, int]:
@@ -38,17 +44,25 @@ def split_bounds(n: int, cfg: Config) -> tuple[int, int]:
     return val_start, train_end
 
 
-def make_windows(features: np.ndarray, targets: range, window: int) -> tuple[np.ndarray, np.ndarray]:
-    """Input windows (the `window` days before each target) and the scaled close of each target."""
-    X = np.stack([features[i - window : i] for i in targets]).astype(np.float32)
-    y = features[list(targets), 0].astype(np.float32)
-    return X, y
+def window_samples(closes: np.ndarray, tone: np.ndarray, targets: range, window: int, n_features: int):
+    """Inputs, scaled targets and the (min, range) of each window, for the given target days.
 
-
-@torch.no_grad()
-def _mse(model: nn.Module, X: torch.Tensor, y: torch.Tensor) -> float:
-    model.eval()
-    return float(nn.functional.mse_loss(model(X), y))
+    For target day i the input is the `window` days before it. Its closes are scaled with that
+    window's own min and max; the tone (if used) is already in [-1, 1]."""
+    X = np.zeros((len(targets), window, n_features), dtype=np.float32)
+    y = np.zeros(len(targets), dtype=np.float32)
+    lo = np.zeros(len(targets))
+    span = np.zeros(len(targets))
+    for k, i in enumerate(targets):
+        past = closes[i - window : i]
+        lo_k = past.min()
+        span_k = max(past.max() - lo_k, MIN_RANGE)
+        X[k, :, 0] = (past - lo_k) / span_k
+        if n_features == 2:
+            X[k, :, 1] = tone[i - window : i]
+        y[k] = (closes[i] - lo_k) / span_k
+        lo[k], span[k] = lo_k, span_k
+    return X, y, lo, span
 
 
 def train_one(kind, X_tr, y_tr, X_va, y_va, n_features: int, cfg: Config, seed: int):
@@ -89,6 +103,12 @@ def train_one(kind, X_tr, y_tr, X_va, y_va, n_features: int, cfg: Config, seed: 
 
 
 @torch.no_grad()
+def _mse(model: nn.Module, X: torch.Tensor, y: torch.Tensor) -> float:
+    model.eval()
+    return float(nn.functional.mse_loss(model(X), y))
+
+
+@torch.no_grad()
 def predict(model: nn.Module, X: np.ndarray) -> np.ndarray:
     return model(torch.from_numpy(X.astype(np.float32))).numpy()
 
@@ -103,36 +123,30 @@ def _aggregate(per_seed: list[dict]) -> tuple[dict, dict]:
 def run_feature_set(
     key: str,
     n_features: int,
-    closes_scaled: np.ndarray,
+    closes: np.ndarray,
     tone: np.ndarray,
     val_start: int,
     train_end: int,
-    closes: np.ndarray,
-    scale_min: float,
-    scale_max: float,
     cfg: Config,
     seeds=SEEDS,
     kinds=MODEL_KINDS,
 ) -> dict:
     W = cfg.window
     n = len(closes)
-    features = build_features(closes_scaled, tone, n_features)
-    X_tr, y_tr = make_windows(features, range(W, val_start), W)
-    X_va, y_va = make_windows(features, range(val_start, train_end), W)
-    X_te, _ = make_windows(features, range(train_end, n), W)
+    train_idx, val_idx, test_idx = range(W, val_start), range(val_start, train_end), range(train_end, n)
+    X_tr, y_tr, _, _ = window_samples(closes, tone, train_idx, W, n_features)
+    X_va, y_va, _, _ = window_samples(closes, tone, val_idx, W, n_features)
+    X_te, _, lo_te, span_te = window_samples(closes, tone, test_idx, W, n_features)
     actual_test = closes[train_end:]
 
-    def unscale(v):
-        return v * (scale_max - scale_min) + scale_min
-
-    per_seed = {k: [] for k in kinds}  # metrics per seed
-    loss = {k: [] for k in kinds}  # training/validation curves per seed
+    per_seed = {k: [] for k in kinds}
+    loss = {k: [] for k in kinds}
     test_preds = {}  # predictions of the first seed (representative run, used for the charts)
     for s_index, seed in enumerate(seeds):
         for kind in kinds:
             print(f"  [{key}] seed {seed} {kind.upper()}: train {len(X_tr)} / val {len(X_va)} windows")
             model, info = train_one(kind, X_tr, y_tr, X_va, y_va, n_features, cfg, seed + MODEL_SEED_OFFSET[kind])
-            pred = unscale(predict(model, X_te))
+            pred = predict(model, X_te) * span_te + lo_te  # back to prices, window by window
             metrics = evaluate(actual_test, pred)
             per_seed[kind].append({"seed": seed, **metrics, "bestEpoch": info["bestEpoch"]})
             loss[kind].append({"seed": seed, "bestEpoch": info["bestEpoch"], "history": info["history"]})
@@ -166,9 +180,6 @@ def train_stock(symbol: str, name: str, cfg: Config, feature_keys, kinds=MODEL_K
     n = len(closes)
     val_start, train_end = split_bounds(n, cfg)
 
-    scale_min, scale_max = closes[:val_start].min(), closes[:val_start].max()  # training days only
-    closes_scaled = (closes - scale_min) / (scale_max - scale_min)
-
     calls = load_calls(symbol)
     coverage = tone_coverage(dates, calls, EXPECTED_QUARTERS)
     tone = daily_tone(dates, calls)
@@ -181,8 +192,7 @@ def train_stock(symbol: str, name: str, cfg: Config, feature_keys, kinds=MODEL_K
     features = {}
     for key in feature_keys:
         n_features = 2 if key == "price+transcript" else 1
-        result = run_feature_set(key, n_features, closes_scaled, tone, val_start, train_end, closes,
-                                 scale_min, scale_max, cfg, seeds=seeds, kinds=kinds)
+        result = run_feature_set(key, n_features, closes, tone, val_start, train_end, cfg, seeds=seeds, kinds=kinds)
         features[key] = {
             "metrics": result["metrics"],
             "metricsStd": result["metricsStd"],
@@ -202,6 +212,7 @@ def train_stock(symbol: str, name: str, cfg: Config, feature_keys, kinds=MODEL_K
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "framework": f"PyTorch {torch.__version__}",
         "config": cfg.to_json(),
+        "scaling": "per input window (min and max of the 60 days before each prediction)",
         "seeds": list(seeds),
         "dataPeriod": {"start": dates[0], "end": dates[-1], "years": 10},
         "records": n,

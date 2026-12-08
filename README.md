@@ -83,7 +83,7 @@ result file. A quarter without a call gets tone 0, and the banner says so.
 
 - **Models:** SRNN (baseline), GRU and LSTM, implemented in PyTorch with the same hidden size, optimiser,
   batch size, epochs and gradient clipping.
-- **Scaling:** MinMax, fitted on the training days only.
+- **Scaling (per input window):** for the prediction of day *i*, the 60 days before it are scaled to [0, 1] with their own min and max, and the target (close of day *i*) with the same two numbers. The prediction is converted back to a price with them. Only past data is used, so nothing leaks in, and prices that move far outside the training range remain representable.
 - **Input:** 60 trading days. Price-only has 1 value per day (scaled close); price + tone has 2 (scaled close
   and tone).
 - **Epochs:** the training and validation MSE are recorded after every epoch. The weights of the epoch with
@@ -117,10 +117,24 @@ as before. A longer budget (for example 50 epochs) is a possible next check; it 
 
 ## Results
 
-**Status:** results from the final 5-seed run will be filled in here after it finishes.
+Test-period R² (mean ± standard deviation over 5 seeds, 503 test days, 2024-2026). Final configuration: hidden 64, learning rate 0.003, batch 32, 20 epochs.
 
-The table will show, per stock and feature set, the test-period R², RMSE, MAE and MAPE as mean ± standard
-deviation over 5 seeds, and the training and validation loss curves that show over- or underfitting.
+| Stock | Input | SRNN (baseline) | GRU | LSTM |
+| --- | --- | --- | --- | --- |
+| AAPL | price only | 0.931 ± 0.006 | 0.966 ± 0.004 | 0.934 ± 0.022 |
+| AAPL | price + tone | 0.921 ± 0.012 | 0.964 ± 0.011 | 0.943 ± 0.012 |
+| MSFT | price only | 0.950 ± 0.008 | 0.964 ± 0.003 | 0.942 ± 0.009 |
+| MSFT | price + tone | 0.950 ± 0.011 | 0.966 ± 0.004 | 0.950 ± 0.003 |
+| NVDA | price only | -0.514 ± 0.149 | 0.088 ± 0.082 | -0.342 ± 0.243 |
+| NVDA | price + tone | -0.478 ± 0.159 | 0.162 ± 0.314 | -0.558 ± 0.428 |
+| TSLA | price only | 0.942 ± 0.007 | 0.941 ± 0.005 | 0.918 ± 0.009 |
+| TSLA | price + tone | 0.937 ± 0.015 | 0.937 ± 0.005 | 0.902 ± 0.007 |
+
+**Reading these results:**
+
+- AAPL, MSFT and TSLA: all models reach R² of about 0.90–0.97. Adding the tone changes R² by less than one standard deviation for most models, so the tone effect is not established.
+- **NVDA is an outlier and the results are not usable as they stand.** NVDA traded between roughly 9 and 50 in the training period, and between 94 and 239 in the test period. Every test price is above the training maximum. The MinMax scaler is fitted on training data only, so test prices map to values between 2 and 5, which the network never saw during training. The models cannot extrapolate, so their predictions stay below about 176. A fix needs a design decision: for example, scaling per window, or predicting returns instead of price levels.
+- The PERSIST baseline (tomorrow = today) is not part of the final run.
 
 ## Commands
 
@@ -151,7 +165,7 @@ ml/                           Python training (PyTorch)
   data.py                     fixed-range price storage, tone per day, coverage warnings
   download_prices.py          downloads the prices once
   models.py                   SRNN / GRU / LSTM
-  pipeline.py                 split, scaling, training with validation, loss history, seeds, artifact
+  pipeline.py                 split, per-window scaling, training with validation, loss history, seeds, artifact
   metrics.py                  RMSE, MAE, MAPE, R²
   tune.py                     hyperparameter check on the validation segment
   run.py                      CLI: python ml/run.py [--stock] [--seeds] [--features] [--epochs] [--hidden] [--lr]

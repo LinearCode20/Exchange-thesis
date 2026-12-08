@@ -24,8 +24,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import DEFAULT, FEATURE_SETS, MODEL_SEED_OFFSET, STOCKS, TUNING_GRID  # noqa: E402
-from data import build_features, daily_tone, load_calls, load_prices  # noqa: E402
-from pipeline import MODEL_KINDS, make_windows, split_bounds, train_one  # noqa: E402
+from data import daily_tone, load_calls, load_prices  # noqa: E402
+from pipeline import MODEL_KINDS, split_bounds, train_one, window_samples  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "data" / "tuning"
@@ -40,10 +40,8 @@ def prepared(symbol: str, cfg):
     closes = np.array([r[1] for r in rows])
     n = len(closes)
     val_start, train_end = split_bounds(n, cfg)
-    scale_min, scale_max = closes[:val_start].min(), closes[:val_start].max()
-    scaled = (closes - scale_min) / (scale_max - scale_min)
     tone = daily_tone(dates, load_calls(symbol))
-    return scaled, tone, val_start, train_end
+    return closes, tone, val_start, train_end
 
 
 def main() -> int:
@@ -58,11 +56,10 @@ def main() -> int:
     runs = []
     for hidden, lr in grid:
         cfg = replace(DEFAULT, hidden=hidden, lr=lr, epochs=TUNE_EPOCHS)
-        for symbol, (scaled, tone, val_start, train_end) in data.items():
+        for symbol, (closes, tone, val_start, train_end) in data.items():
             for key, n_features in FEATURE_SETS.items():
-                feats = build_features(scaled, tone, n_features)
-                X_tr, y_tr = make_windows(feats, range(cfg.window, val_start), cfg.window)
-                X_va, y_va = make_windows(feats, range(val_start, train_end), cfg.window)
+                X_tr, y_tr, _, _ = window_samples(closes, tone, range(cfg.window, val_start), cfg.window, n_features)
+                X_va, y_va, _, _ = window_samples(closes, tone, range(val_start, train_end), cfg.window, n_features)
                 for kind in MODEL_KINDS:
                     _, info = train_one(kind, X_tr, y_tr, X_va, y_va, n_features, cfg,
                                         TUNE_SEED + MODEL_SEED_OFFSET[kind])

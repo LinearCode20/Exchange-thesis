@@ -6,15 +6,12 @@ Compares three recurrent models for next-day stock prices on 10 years of daily d
 - **SRNN** (simple RNN): the baseline
 - **GRU** and **LSTM**: the proposed models
 
-Each model is trained on the first 80% of the days and tested on the last 20%, in time order. Each
-model is run with two input sets:
+Each model is run with two input sets:
 
 1. **Historical price only**
-2. **Historical price + earnings-call tone** (from Loughran–McDonald sentiment of each call transcript)
+2. **Historical price + earnings-call tone** (Loughran–McDonald sentiment of each call transcript)
 
 The models are trained in **Python (PyTorch)**. The dashboard is **Next.js + React + Recharts**.
-
-**Not financial advice.** Thesis and educational use only.
 
 ---
 
@@ -27,79 +24,117 @@ npm run dev          # http://localhost:3000
 
 The trained results are committed in `data/results/`, so the dashboard runs with no key and no Python.
 
-## What the dashboard shows
+## Protocol
 
-- **Stock, input features and model** selectors.
-- **Ten-year price history**, with the start of the testing period marked.
-- **Testing period (last 20%)**: actual closes against each model's predictions.
-- **Model performance**: RMSE, MAE, MAPE and R² on the test period, and a comparison of the two input sets.
-- **Predicted vs actual for every test day**, with each model's error in %.
-- **Earnings calls**: the real report dates, the sentiment counts, and the tone the model used.
+### Data layout (chronological)
 
-## Method
+```
+|<----------------------- first 80% ----------------------->|<- final 20% ->|
+|<------ training 70% ------>|<---- validation 10% ---->|       testing        |
+```
 
-### Data
+- **Training (70%)** fits the weights.
+- **Validation (10%)**, the last 10% of the first 80%, chooses the best epoch and the hyperparameters
+  (`ml/tune.py`).
+- **Testing (final 20%)** is used once per run to report the numbers. It is never used for any choice.
 
-| Data | Source | Notes |
-| --- | --- | --- |
-| Daily closes and volume, 10 years | Yahoo Finance chart API | `ml/data.py` |
-| Earnings-call transcripts | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT` | one per fiscal quarter; cached in `data/transcripts/` (raw files are git-ignored) |
-| Real report dates | Alpha Vantage `EARNINGS` | `data/earnings/`; fetched by `scripts/fetch-earnings-dates.mjs` |
-| Financial sentiment dictionary | Loughran & McDonald (2011) master dictionary | `data/dictionaries/lm-words.json` |
+Every testing day is predicted one step ahead from the 60 real trading days before it. No future value
+is used, and no forecast beyond the data is made.
 
-Fiscal quarters: Alpha Vantage labels transcripts by fiscal year, so NVDA `2024Q1` is the quarter ending
-April 2023. Fiscal year-ends are AAPL September, MSFT June, NVDA January and TSLA December
-(`scripts/lib/fiscal.mjs`).
+### Fixed study period
+
+The study period is fixed in `data/period.json`: **2016-01-01 to 2026-01-01** (start inclusive, end exclusive).
+Every script reads this one file.
+
+- Prices are downloaded **once** for this period (`npm run download-prices`) and saved in `data/prices/`.
+  Training reads those files and never calls the network, so every run uses the same numbers.
+- Transcripts and tone are built only for fiscal quarters whose call falls inside the period.
+- Changing the period means re-running `npm run download-prices`, `npm run build-tone` and `npm run train`.
 
 ### Earnings-call tone
 
-1. **Raw tone** counts the LM positive and negative words in the transcript:
-   `(positive − negative) / (positive + negative)`, in [−1, +1].
-2. **Call date** is the real report date. No estimate is used.
-3. **Relative tone** compares each call with the company's **earlier** calls only: a z-score over an
-   expanding window, starting after 4 calls. Management speech is usually upbeat, so raw tone is nearly
-   always positive. The z-score keeps only what is unusual for that company. It is clipped at ±3σ and
-   scaled to [−1, +1]. This is the value the model reads; it is 0 for the first four calls.
-4. **Daily signal.** A call with report date D applies from the trading day **after** D onward, until the
-   next call. Nothing is used before the market could see the results.
+1. **Raw tone** = (positive − negative) / (positive + negative), counting words in the Loughran & McDonald
+   (2011) dictionary (`data/dictionaries/lm-words.json`). Management speech is generally upbeat, so raw
+   tone is nearly always positive.
+2. **Relative tone** = z-score of the raw tone against the company's **earlier** calls only (expanding
+   window, starting after 4 calls), clipped at ±3σ and scaled to [−1, +1]. This is the value the model reads.
+3. **Call date** = the real report date from Alpha Vantage's `EARNINGS` endpoint. The tone applies from the
+   trading day **after** the report date until the next call.
+4. Fiscal quarters are matched to report dates by fiscal year-end. `npm run verify-transcripts` checks
+   every transcript: the fiscal quarter end matches an Alpha Vantage row, the report lag is 0–90 days, and
+   the text names the fiscal year (2-digit forms such as "fiscal '18" included).
 
-### Models and split
+### Missing transcript data
 
-- **Split:** chronological. The first 80% of trading days are training, the last 20% are testing.
-  There is no validation split and no model selection: the model after the last epoch is used.
-- **Scaling:** MinMax, fitted on the training segment only.
-- **Input:** the 60 trading days before each day. Price-only uses 1 value per day (scaled close);
-  price + tone uses 2 values per day (scaled close and tone).
-- **Prediction:** each testing day is predicted from the 60 real days before it (one-step-ahead).
-  Nothing is forecast beyond the data.
-- **Training:** Adam (lr 0.001), batch 32, 20 epochs, 32 hidden units, gradient-norm clip 1.0, MSE loss,
-  fixed seeds. Every model gets the same budget.
-- **Metrics:** RMSE, MAE and MAPE in dollars or %, and R², on the test period.
+Every quarter ends in one of three states:
 
-### Results
+- **valid:** the saved file contains transcript text. A saved file without text, or one that holds an API
+  note, is not valid and is fetched again.
+- **unavailable:** Alpha Vantage answered without transcript text. The quarter is listed in
+  `data/transcripts/unavailable.json` with the reason and the attempt dates. It is asked again after 30 days,
+  so a transcript published later is picked up automatically.
+- **missing:** not fetched yet, or the last request failed. It is fetched on the next run.
 
-Test period (last 20%, 503 trading days). R² (higher is better):
+Nothing is filled with a made-up value. The pipeline prints a warning for missing quarters, and the dashboard
+shows a banner on the price + tone view. Missing quarters are also listed in `transcriptCoverage` of each
+result file. A quarter without a call gets tone 0, and the banner says so.
 
-| Stock | Feature set | SRNN | GRU | LSTM |
+### Models and training
+
+- **Models:** SRNN (baseline), GRU and LSTM, implemented in PyTorch with the same hidden size, optimiser,
+  batch size, epochs and gradient clipping.
+- **Scaling (per input window):** for the prediction of day *i*, the 60 days before it are scaled to [0, 1] with their own min and max, and the target (close of day *i*) with the same two numbers. The prediction is converted back to a price with them. Only past data is used, so nothing leaks in, and prices that move far outside the training range remain representable.
+- **Input:** 60 trading days. Price-only has 1 value per day (scaled close); price + tone has 2 (scaled close
+  and tone).
+- **Epochs:** the training and validation MSE are recorded after every epoch. The weights of the epoch with
+  the lowest validation MSE are kept.
+- **Seeds:** every model and feature set is trained with 5 seeds (42–46). Results are reported as mean ±
+  standard deviation over these seeds.
+
+### Hyperparameter check (validation only)
+
+`npm run tune` trains every combination of hidden units (16, 32, 64) and learning rate (0.001, 0.003) for
+30 epochs, on all stocks and both feature sets, with seed 42. The score is the mean of the best validation
+MSE. The testing segment is never read. Results: `data/tuning/tuning.json`.
+
+**Result** (validation MSE, lower is better; mean of the best epoch of each run over all stocks, both feature sets and all three models):
+
+| Hidden units | Learning rate | Mean best validation MSE |
+| --- | --- | --- |
+| 16 | 0.001 | 0.0933 |
+| 16 | 0.003 | 0.0467 |
+| 32 | 0.001 | 0.0533 (previous default) |
+| 32 | 0.003 | 0.0211 |
+| 64 | 0.001 | 0.0206 |
+| **64** | **0.003** | **0.0090 (chosen)** |
+
+The previous default (32 hidden units, learning rate 0.001, 20 epochs) was about six times worse on validation,
+so it was replaced. The chosen configuration is hidden 64 and learning rate 0.003. Batch size 32 was kept.
+
+**Epoch budget:** the best epoch of most runs was 28–30 of the 30 tuned epochs, so the validation loss was still
+falling at the end. Twenty epochs is therefore a limited budget. The final runs use 20 epochs, the same budget
+as before. A longer budget (for example 50 epochs) is a possible next check; it has not been run.
+
+## Results
+
+Test-period R² (mean ± standard deviation over 5 seeds, 503 test days, 2024-2026). Final configuration: hidden 64, learning rate 0.003, batch 32, 20 epochs.
+
+| Stock | Input | SRNN (baseline) | GRU | LSTM |
 | --- | --- | --- | --- | --- |
-| AAPL | price only | 0.908 | 0.907 | **0.970** |
-| AAPL | price + tone | 0.850 | **0.912** | 0.967 |
-| MSFT | price only | **0.937** | 0.925 | 0.916 |
-| MSFT | price + tone | **0.923** | 0.924 | 0.903 |
-| NVDA | price only | **0.890** | 0.914 | 0.767 |
-| NVDA | price + tone | 0.819 | **0.860** | 0.718 |
-| TSLA | price only | 0.915 | 0.916 | 0.895 |
-| TSLA | price + tone | 0.918 | **0.921** | 0.880 |
+| AAPL | price only | 0.931 ± 0.006 | 0.966 ± 0.004 | 0.934 ± 0.022 |
+| AAPL | price + tone | 0.921 ± 0.012 | 0.964 ± 0.011 | 0.943 ± 0.012 |
+| MSFT | price only | 0.950 ± 0.008 | 0.964 ± 0.003 | 0.942 ± 0.009 |
+| MSFT | price + tone | 0.950 ± 0.011 | 0.966 ± 0.004 | 0.950 ± 0.003 |
+| NVDA | price only | -0.514 ± 0.149 | 0.088 ± 0.082 | -0.342 ± 0.243 |
+| NVDA | price + tone | -0.478 ± 0.159 | 0.162 ± 0.314 | -0.558 ± 0.428 |
+| TSLA | price only | 0.942 ± 0.007 | 0.941 ± 0.005 | 0.918 ± 0.009 |
+| TSLA | price + tone | 0.937 ± 0.015 | 0.937 ± 0.005 | 0.902 ± 0.007 |
 
-**How to read these:**
+**Reading these results:**
 
-- The models predict the price level well on the test period (R² mostly 0.85–0.97). A high R² is
-  partly expected, because prices move slowly from one day to the next.
-- Adding the transcript tone does **not** help consistently. It helps GRU on AAPL and TSLA and SRNN
-  on TSLA, and it hurts most other combinations, especially NVDA.
-- Results come from one seed per model. Differences of about 0.01 are within seed-to-seed noise.
-- LSTM is unstable on NVDA (R² 0.72–0.77).
-- No direction (up or down) accuracy is reported, and the models are not evaluated for trading.
+- AAPL, MSFT and TSLA: all models reach R² of about 0.90–0.97. Adding the tone changes R² by less than one standard deviation for most models, so the tone effect is not established.
+- **NVDA is an outlier and the results are not usable as they stand.** NVDA traded between roughly 9 and 50 in the training period, and between 94 and 239 in the test period. Every test price is above the training maximum. The MinMax scaler is fitted on training data only, so test prices map to values between 2 and 5, which the network never saw during training. The models cannot extrapolate, so their predictions stay below about 176. A fix needs a design decision: for example, scaling per window, or predicting returns instead of price levels.
+- The PERSIST baseline (tomorrow = today) is not part of the final run.
 
 ## Commands
 
@@ -108,10 +143,13 @@ Test period (last 20%, 503 trading days). R² (higher is better):
 | `npm run dev` | Starts the dashboard | — |
 | `npm run build` | Production build | — |
 | `npm run lint` | ESLint | — |
-| `npm run fetch-transcripts` | Downloads transcripts from Alpha Vantage (resumable; stops at the free daily quota of 25 requests) | `ALPHAVANTAGE_API_KEY` in `.env.local` |
-| `node scripts/fetch-earnings-dates.mjs` | Downloads the real report dates (one request per stock) | `ALPHAVANTAGE_API_KEY` |
-| `npm run build-tone` | Scores transcripts and writes the tone per call, with coverage | cached transcripts and report dates |
-| `npm run train` | Runs `build-tone`, then trains all four stocks in Python (about 10–15 min) | Python 3 with PyTorch, Yahoo access |
+| `npm run download-prices` | Downloads the prices once for the fixed period (`data/prices/`) | Yahoo access |
+| `npm run fetch-transcripts` | Downloads transcripts (resumable; free quota is 25 requests per day) | `ALPHAVANTAGE_API_KEY` in `.env.local` |
+| `npm run fetch-earnings-dates` | Downloads the real report dates (one request per stock) | `ALPHAVANTAGE_API_KEY` |
+| `npm run build-tone` | Scores the transcripts and writes the tone per call, with coverage warnings | cached transcripts and report dates |
+| `npm run verify-transcripts` | Checks each transcript against its report date and fiscal year | cached files |
+| `npm run tune` | Hyperparameter check on the validation segment (long: 1–2 hours) | Python 3 with PyTorch |
+| `npm run train` | Runs `build-tone`, then trains all stocks, feature sets and seeds in Python | Python 3 with PyTorch |
 | `npm run test:ml` | Runs the Python unit tests | Python 3 with PyTorch |
 
 Install the Python packages once: `python -m pip install -r ml/requirements.txt`.
@@ -119,13 +157,53 @@ Install the Python packages once: `python -m pip install -r ml/requirements.txt`
 
 Before `npm run train`, commit the current `data/results/`, because it is overwritten.
 
+## Project structure
+
+```
+ml/                           Python training (PyTorch)
+  config.py                   settings, split, seeds, tuning grid, feature sets
+  data.py                     fixed-range price storage, tone per day, coverage warnings
+  download_prices.py          downloads the prices once
+  models.py                   SRNN / GRU / LSTM
+  pipeline.py                 split, per-window scaling, training with validation, loss history, seeds, artifact
+  metrics.py                  RMSE, MAE, MAPE, R²
+  tune.py                     hyperparameter check on the validation segment
+  run.py                      CLI: python ml/run.py [--stock] [--seeds] [--features] [--epochs] [--hidden] [--lr]
+  test_pipeline.py            unit tests
+scripts/
+  build-tone.mjs              transcripts → tone per call (LM dictionary, relative z-score, report dates)
+  verify-transcripts.mjs      transcript ↔ report date ↔ fiscal year checks
+  fetch-transcripts.mjs       Alpha Vantage transcripts (resumable)
+  fetch-earnings-dates.mjs    Alpha Vantage report dates
+  py.mjs                      runs Python (venv-aware)
+  lib/tone.mjs, lib/fiscal.mjs
+data/
+  prices/                     fixed-range daily prices (CSV) and manifest
+  results/                    dashboard data (committed)
+  tuning/                     hyperparameter check results
+  verification/               transcript verification report
+  transcripts/                tone per call (committed); raw transcripts are git-ignored
+  earnings/                   real report dates (committed)
+  dictionaries/               Loughran–McDonald word lists
+app/                          page and /api/predict route
+components/dashboard/         stock view, charts, tables, loss curves, ui helpers
+lib/types.ts                  types of the results file
+```
+
+## Dictionary source and citation
+
+The LM word lists come from `LM.csv` in the `pysentiment2` package (version 0.1.1), which contains the
+Loughran–McDonald master dictionary. Only the positive, negative and uncertainty flags are kept, as
+`data/dictionaries/lm-words.json`.
+
+Loughran, T. and McDonald, B. (2011). *When Is a Liability Not a Liability? Textual Analysis, Dictionaries,
+and 10-Ks.* Journal of Finance, 66(1), 35–65.
+
 ## Deploying to Vercel
 
-Vercel builds the Next.js app and serves the committed results. No key is needed on Vercel, and the
-Python training is not run there (it has a time limit and a read-only filesystem). Retrain locally,
-commit `data/results/` and `data/transcripts/*.tone.json`, then deploy.
-
-`.vercelignore` leaves out the raw transcripts and the Python cache.
+Vercel builds the Next.js app and serves the committed results. No key is needed on Vercel, and the Python
+training is not run there. Retrain locally, commit `data/results/` and `data/transcripts/*.tone.json`, then
+deploy. `.vercelignore` leaves out the raw transcripts and the Python cache.
 
 ## Environment
 
@@ -133,90 +211,23 @@ commit `data/results/` and `data/transcripts/*.tone.json`, then deploy.
 | --- | --- | --- |
 | `ALPHAVANTAGE_API_KEY` | `fetch-transcripts.mjs`, `fetch-earnings-dates.mjs` | `.env.local` on your machine (git-ignored). Never sent to the browser. |
 
-`.env.example` lists the variable. Yahoo needs no key.
-
-## Project structure
-
-```
-ml/                           Python training (PyTorch)
-  config.py                   settings: window, hidden, epochs, batch, lr, split, seed; feature sets
-  data.py                     Yahoo download, tone-per-day, feature matrix
-  models.py                   SRNN / GRU / LSTM
-  pipeline.py                 80/20 split, scaling, training, test predictions, metrics, artifact
-  metrics.py                  RMSE, MAE, MAPE, R²
-  run.py                      CLI: python ml/run.py [--stock] [--features] [--epochs] [--out-dir]
-  test_pipeline.py            unit tests (tone timing, split, no future values, shapes, metrics)
-  requirements.txt            torch, numpy, requests
-scripts/
-  build-tone.mjs              transcripts → tone per call (LM dictionary, relative z-score, report dates)
-  fetch-transcripts.mjs       Alpha Vantage transcripts (resumable)
-  fetch-earnings-dates.mjs    Alpha Vantage report dates
-  py.mjs                      runs Python (venv-aware)
-  lib/tone.mjs                Loughran–McDonald tone scorer
-  lib/fiscal.mjs              fiscal quarter ends
-data/
-  results/                    dashboard data (one JSON per stock, committed)
-  transcripts/<SYMBOL>.tone.json   tone per call (committed); raw transcripts are git-ignored
-  earnings/<SYMBOL>.json      real report dates (committed)
-  dictionaries/lm-words.json  Loughran–McDonald positive / negative / uncertainty words
-app/
-  page.tsx                    selectors and layout
-  api/predict/route.ts        serves a stock's results
-components/dashboard/
-  StockView.tsx               loads one stock and lays out the sections
-  PriceHistoryChart.tsx       ten-year history with the test-period marker
-  TestChart.tsx               actual vs predicted on the test period
-  MetricsTables.tsx           metrics and the price vs price+tone comparison
-  PredictionTable.tsx         every test day: actual, predictions, errors
-  CallsTable.tsx              earnings calls and their tone
-  ui.tsx                      shared card, colours, formatters
-lib/types.ts                  types of the results file
-```
-
-## Dictionary source and citation
-
-The LM word lists are taken from `LM.csv` in the `pysentiment2` package (version 0.1.1), which contains the
-Loughran–McDonald master dictionary. Only the positive, negative and uncertainty flags are kept, as
-`data/dictionaries/lm-words.json`.
-
-Loughran, T. and McDonald, B. (2011). *When Is a Liability Not a Liability? Textual Analysis, Dictionaries,
-and 10-Ks.* Journal of Finance, 66(1), 35–65.
+Yahoo needs no key.
 
 ## Limitations
 
-- **Tone is a word count.** It is not an NLP model, and it reads only the words in the dictionary.
-  Audio is not processed. Transcripts come as text from Alpha Vantage.
-- **Relative tone needs history.** The first four calls per stock have tone 0.
-- **Single seed.** Model differences of about 0.01 are not statistically established.
-- **Free data limits.** Alpha Vantage gives 25 requests per day, so fetching the history takes several
-  days. Calls that have not been published yet are skipped until they are.
-- **Holidays and history.** The tone uses report dates from Alpha Vantage. The price history comes from
-  Yahoo Finance's 10-year window.
-- **Access control is not implemented.** The earlier idea of free (25 transcripts) and paid tiers needs
-  user accounts and a database, which the project does not have.
-
-## Removed in the rewrite
-
-- The 60-day future forecast, its chart and its table.
-- The predicted-vs-actual tracking (`ml/track.py`, `data/tracking/`, its API route and card).
-- The persistence baseline ("tomorrow = today") everywhere.
-- The validation split (replaced by the 80/20 split).
-- The keyword-based sentiment, the headline sentiment card and the news/video lookups.
-- The live quote (`/api/quote`) and its Yahoo helpers.
-- The `dataset-index` route and `_index.json`.
-- The legacy `backend/` FastAPI service and the JavaScript trainer scripts (`train-models.mjs`,
-  `train-all.mjs`, `check-gradients.mjs`, `build-index.mjs`).
-- The earlier JavaScript results and the comparison files.
-
-Everything removed is still in the git history.
-
----
+- **Tone is a dictionary count**, not an NLP model. Audio is not processed.
+- **Relative tone needs history:** the first four calls per company have tone 0.
+- **Transcript coverage:** Alpha Vantage's free quota is 25 requests per day, and a quarter that has not been
+  published yet has no transcript. The coverage warnings show what is missing.
+- **Study period:** fixed to 2016-01-01 → 2026-01-01. The first 60 trading days only serve as the input window.
+- **Access control is not implemented.** Free (25 transcripts) and paid tiers would need user accounts and a
+  database, which the project does not have.
 
 ## Appendix: the `.next/` folder
 
 `.next/` is the Next.js build output. It is git-ignored and safe to delete. Next.js rebuilds it on the next
-`npm run dev` or `npm run build`. If the dashboard shows stale pages or manifest errors, stop the dev
-server and run:
+`npm run dev` or `npm run build`. If the dashboard shows stale pages or manifest errors, stop the dev server
+and run:
 
 ```powershell
 Remove-Item -Recurse -Force .next

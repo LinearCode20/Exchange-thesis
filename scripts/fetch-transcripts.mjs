@@ -1,10 +1,18 @@
 /**
- * Downloads earnings-call transcripts from Alpha Vantage
- * (function=EARNINGS_CALL_TRANSCRIPT) and caches each raw response under
- *   data/transcripts/<SYMBOL>/<YYYY>Q<n>.json
+ * Downloads earnings-call transcripts from Alpha Vantage (function=EARNINGS_CALL_TRANSCRIPT).
  *
- * Resumable: quarters already on disk are skipped, so re-running after the
- * daily quota resets just continues where it stopped.
+ * Which quarters: the fiscal quarters whose REAL report date is inside the study period
+ * (data/period.json, see scripts/lib/fiscal.mjs). The report dates come from data/earnings/.
+ *
+ * Each quarter ends in one of three states:
+ *   - valid:       data/transcripts/<SYMBOL>/<YYYY>Q<n>.json exists AND contains transcript text.
+ *                  A file that exists but has no text or holds an API note is NOT valid and is fetched again.
+ *   - unavailable: the API answered without transcript text. Recorded in
+ *                  data/transcripts/unavailable.json with the reason and the attempt dates.
+ *                  Retried automatically after RETRY_DAYS, so a transcript published later is picked up.
+ *   - missing:     not fetched yet (or the last request failed); fetched on the next run.
+ *
+ * Resumable: a daily quota stop keeps everything already saved.
  *
  * Needs ALPHAVANTAGE_API_KEY in .env.local (never printed or committed).
  *
@@ -21,9 +29,10 @@ import { quarterList } from "./lib/fiscal.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT_ROOT = path.join(ROOT, "data", "transcripts");
+const UNAVAILABLE_FILE = path.join(OUT_ROOT, "unavailable.json");
 const STOCKS = ["AAPL", "MSFT", "NVDA", "TSLA"];
 const SLEEP_MS = 13_000; // Alpha Vantage free tier: ~5 requests/minute
-const RECENT_DAYS = 90; // an empty answer for a call this recent may just be "not published yet"
+const RETRY_DAYS = 30; // an unavailable quarter is asked again after this many days
 
 // ------------------------------------------------------------------ env --
 
@@ -40,6 +49,34 @@ function loadKey() {
   return value || null;
 }
 
+// ------------------------------------------------------------ validity --
+
+/** Spoken text of a transcript response (the `transcript` list of turns, each with `content`). */
+function transcriptText(raw) {
+  const turns = raw?.transcript;
+  if (!Array.isArray(turns)) return "";
+  return turns.map((t) => (typeof t?.content === "string" ? t.content : "")).filter(Boolean).join("\n");
+}
+
+/** True when a saved file holds real transcript text and no API note. */
+function isValidFile(file) {
+  try {
+    const cached = JSON.parse(readFileSync(file, "utf8"));
+    if (classifyNote(cached.raw) !== null) return false;
+    return transcriptText(cached.raw).trim().length > 0;
+  } catch {
+    return false; // unreadable or half-written file: fetch again
+  }
+}
+
+function loadUnavailable() {
+  return existsSync(UNAVAILABLE_FILE) ? JSON.parse(readFileSync(UNAVAILABLE_FILE, "utf8")) : {};
+}
+
+function saveUnavailable(map) {
+  writeFileSync(UNAVAILABLE_FILE, JSON.stringify(map, null, 2));
+}
+
 // ------------------------------------------------------------------ api --
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +89,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function classifyNote(json) {
   const msg = `${json?.Information ?? ""} ${json?.Note ?? ""} ${json?.["Error Message"] ?? ""}`.toLowerCase();
   if (!msg.trim()) return null;
-  // Quota message also contains "premium plans" (as an upgrade link), so check it first.
+  // The quota message also contains "premium plans" (as an upgrade link), so check it first.
   if (msg.includes("rate limit") || msg.includes("per day") || msg.includes("call frequency")) return "quota";
   if (msg.includes("premium endpoint") || msg.includes("premium api")) return "premium";
   return "other";
@@ -84,25 +121,31 @@ async function main() {
     process.exit(1);
   }
 
-  let fetched = 0;
-  let cached = 0;
-  const now = new Date();
+  const unavailable = loadUnavailable();
+  const now = Date.now();
+  const totals = { valid: 0, fetched: 0, unavailable: 0, skippedUnavailable: 0, failed: 0 };
 
   for (const symbol of stocks) {
     const dir = path.join(OUT_ROOT, symbol);
     mkdirSync(dir, { recursive: true });
-    const quarters = quarterList(symbol, now); // fiscal labels, as Alpha Vantage uses them
-    console.log(`\n=== ${symbol} (${quarters.length} fiscal quarters) ===`);
+    unavailable[symbol] ??= {};
+    const quarters = quarterList(symbol);
+    console.log(`\n=== ${symbol} (${quarters.length} fiscal quarters in the study period) ===`);
 
-    for (const { year, quarter, callDate } of quarters) {
-      const file = path.join(dir, `${year}Q${quarter}.json`);
-      if (existsSync(file)) {
-        cached += 1;
+    for (const { year, quarter, reportedDate } of quarters) {
+      const label = `${year}Q${quarter}`;
+      const file = path.join(dir, `${label}.json`);
+
+      if (isValidFile(file)) {
+        totals.valid += 1;
         continue;
       }
-      // Estimated call date still in the future → nothing to fetch yet; don't spend a request.
-      if (Date.parse(callDate) > now.getTime()) {
-        console.log(`  ${year}Q${quarter}  call not due yet (est. ${callDate}) — skipped, no request used`);
+      if (existsSync(file)) console.log(`  ${label}  saved file has no transcript text — fetching again`);
+
+      const record = unavailable[symbol][label];
+      if (record && now - Date.parse(record.lastAttempt) < RETRY_DAYS * 86_400_000) {
+        totals.skippedUnavailable += 1;
+        console.log(`  ${label}  unavailable (${record.reason}); next retry after ${new Date(Date.parse(record.lastAttempt) + RETRY_DAYS * 86_400_000).toISOString().slice(0, 10)}`);
         continue;
       }
 
@@ -110,41 +153,53 @@ async function main() {
       try {
         json = await fetchQuarter(key, symbol, year, quarter);
       } catch (err) {
-        // Network blip: leave the quarter uncached so the next run retries it.
-        console.log(`  ${year}Q${quarter}  request failed: ${err.message}`);
+        totals.failed += 1; // network problem: nothing is recorded, the next run tries again
+        console.log(`  ${label}  request failed: ${err.message}`);
         continue;
       }
-      fetched += 1;
+      totals.fetched += 1;
 
       const note = classifyNote(json);
       if (note === "premium") {
-        console.error(`\n  ${symbol} ${year}Q${quarter}: this endpoint needs a premium Alpha Vantage plan for this key.`);
-        console.error("  Stopping. Options: upgrade the plan, or place transcript text manually (see plan).");
+        console.error(`\n  ${symbol} ${label}: this endpoint needs a premium Alpha Vantage plan for this key.`);
+        saveUnavailable(unavailable);
         throw new StopRun(2);
       }
       if (note === "quota") {
-        console.error(`\n  Daily quota reached after ${fetched} request(s) this run (${cached} already cached).`);
+        console.error(`\n  Daily quota reached after ${totals.fetched} request(s) this run.`);
         console.error("  Run `node scripts/fetch-transcripts.mjs` again after the quota resets.");
+        saveUnavailable(unavailable);
         throw new StopRun(3);
       }
 
-      const hasText = Array.isArray(json?.transcript) && json.transcript.length > 0;
-      const isRecent = Date.parse(callDate) > now.getTime() - RECENT_DAYS * 86_400_000;
-      if (!hasText && isRecent) {
-        // Probably not published yet: don't cache, so the next run asks again.
-        console.log(`  ${year}Q${quarter}  no transcript yet (recent call) — will retry next run`);
-        await sleep(SLEEP_MS);
-        continue;
+      const text = transcriptText(json);
+      if (note === null && text.trim()) {
+        writeFileSync(file, JSON.stringify({ symbol, year, quarter, reportedDate, fetchedAt: new Date().toISOString(), raw: json }, null, 2));
+        delete unavailable[symbol][label];
+        totals.valid += 1;
+        console.log(`  ${label}  saved (${text.split(/\s+/).length} words)`);
+      } else {
+        const reason = note === "other" ? `API note: ${(json?.Information ?? json?.Note ?? json?.["Error Message"] ?? "").slice(0, 120)}` : "empty transcript";
+        unavailable[symbol][label] = {
+          reason,
+          attempts: (record?.attempts ?? 0) + 1,
+          firstAttempt: record?.firstAttempt ?? new Date().toISOString(),
+          lastAttempt: new Date().toISOString(),
+        };
+        totals.unavailable += 1;
+        console.log(`  ${label}  unavailable — ${reason}`);
       }
-
-      // Save everything else (including old "no transcript" answers) so it is not re-requested.
-      writeFileSync(file, JSON.stringify({ symbol, year, quarter, fetchedAt: new Date().toISOString(), raw: json }, null, 2));
-      console.log(`  ${year}Q${quarter}  saved${hasText ? "" : "  (no transcript text)"}${note === "other" ? "  (API returned a note — check the file)" : ""}`);
+      saveUnavailable(unavailable);
       await sleep(SLEEP_MS);
     }
   }
 
-  console.log(`\nDone. ${fetched} request(s) this run, ${cached} already cached. Files in data/transcripts/.`);
+  saveUnavailable(unavailable);
+  console.log(
+    `\nDone. valid ${totals.valid}, fetched now ${totals.fetched}, newly unavailable ${totals.unavailable}, ` +
+      `skipped (recently unavailable) ${totals.skippedUnavailable}, failed ${totals.failed}.`,
+  );
+  console.log(`Unavailable quarters are listed in ${path.relative(ROOT, UNAVAILABLE_FILE)}.`);
 }
 
 /** Thrown to stop with a specific exit code without calling process.exit() (keeps open sockets from aborting Node on Windows). */

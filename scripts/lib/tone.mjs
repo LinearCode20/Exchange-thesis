@@ -6,8 +6,7 @@
  *                 (0 when the text has no positive or negative financial words).
  * Uncertainty   = uncertainty words / all words.
  *
- * The LM dictionary replaces the earlier hand-written keyword list. Words are
- * counted only when they appear in the dictionary; no other keywords are used.
+ * Only words that appear in the dictionary are counted; no other keywords are used.
  *
  * Pure and deterministic: same text → same numbers.
  */

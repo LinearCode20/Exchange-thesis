@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FeatureKey, ModelKey, StockArtifact } from "@/lib/types";
 import { Section, Tile, MODEL_COLORS, MODEL_KEYS, MODEL_SHORT } from "./ui";
 import PriceHistoryChart from "./PriceHistoryChart";
+import LossChart from "./LossChart";
 import TestChart from "./TestChart";
 import PredictionTable from "./PredictionTable";
 import CallsTable from "./CallsTable";
@@ -15,6 +16,16 @@ export interface Selection {
 }
 
 type Loaded = { symbol: string; data?: StockArtifact; error?: string };
+
+/** True when a results file has every field the current dashboard reads (older files do not). */
+function isCurrentResult(d: StockArtifact): boolean {
+  return (
+    Array.isArray(d.seeds) &&
+    Array.isArray(d.calls) &&
+    Boolean(d.transcriptCoverage?.warnings) &&
+    Object.values(d.features ?? {}).every((f) => Boolean(f.metricsStd) && Boolean(f.loss) && Boolean(f.perSeed))
+  );
+}
 
 /**
  * Shows one stock's results. When another stock is picked, the previous results stay on screen
@@ -47,6 +58,16 @@ export default function StockView({ symbol, selection }: { symbol: string; selec
   if (loaded.error) return <Section><p className="text-sm" style={{ color: "#dc2626" }}>{loaded.error}</p></Section>;
 
   const stale = loaded.symbol !== symbol;
+  if (!isCurrentResult(loaded.data!)) {
+    return (
+      <Section>
+        <p className="text-sm" style={{ color: "var(--ink-2)" }}>
+          The results for <b>{symbol}</b> are from an earlier training run and are being updated. Run
+          <code className="mx-1">npm run train</code> to regenerate them.
+        </p>
+      </Section>
+    );
+  }
   return (
     <div
       aria-busy={stale}
@@ -58,6 +79,14 @@ export default function StockView({ symbol, selection }: { symbol: string; selec
   );
 }
 
+/** "70 / 10 / 20": share of the trading days in each segment. */
+function splitLabel(data: StockArtifact) {
+  const total = data.records;
+  const pct = (n: number) => Math.round((n / total) * 100);
+  const { trainRecords, validationRecords, testRecords } = data.split;
+  return `${pct(trainRecords)} / ${pct(validationRecords)} / ${pct(testRecords)}`;
+}
+
 function Results({ data, selection }: { data: StockArtifact; selection: Selection }) {
   const result = data.features[selection.feature];
   const featureLabel = selection.feature === "price" ? "Historical price only" : "Historical price + transcript tone";
@@ -67,8 +96,24 @@ function Results({ data, selection }: { data: StockArtifact; selection: Selectio
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3">
         <Tile value={`${data.dataPeriod.years} Years`} caption="Historical data" />
-        <Tile value={`${data.config.splitPct} / ${100 - data.config.splitPct}`} caption="Chronological split" />
+        <Tile value={splitLabel(data)} caption="Train / validation / test (chronological)" />
       </div>
+
+      {selection.feature === "price+transcript" && data.transcriptCoverage.warnings.length > 0 && (
+        <section
+          role="alert"
+          className="rounded-xl p-4 text-sm"
+          style={{ background: "#fffbeb", border: "1px solid #fcd34d", color: "#92400e" }}
+        >
+          <b>Transcript data is incomplete for {data.symbol}.</b>
+          <ul className="mt-1 list-disc pl-5">
+            {data.transcriptCoverage.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <p className="mt-1">Quarters without a usable call get a neutral tone (0). Treat the transcript results with caution.</p>
+        </section>
+      )}
 
       <Section title="Historical Stock Prices and Test-Period Predictions">
         <p className="mb-3 text-sm" style={{ color: "var(--muted)" }}>
@@ -85,6 +130,14 @@ function Results({ data, selection }: { data: StockArtifact; selection: Selectio
 
       <Section title="Actual vs Predicted — Test Period">
         <TestChart result={result} model={selection.model} />
+      </Section>
+
+      <Section title="Training and Validation Loss">
+        <p className="mb-3 text-sm" style={{ color: "var(--muted)" }}>
+          MSE after each epoch (seed {data.seeds[0]}). Dashed = training, solid = validation. Dotted line = epoch whose weights were kept.
+          A validation curve that rises while training keeps falling means overfitting.
+        </p>
+        <LossChart result={result} model={selection.model} />
       </Section>
 
       <Section title="Model Performance">

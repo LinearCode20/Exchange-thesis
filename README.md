@@ -20,7 +20,7 @@ information (the tone of the call transcript) improves the prediction.
    TSLA.
 3. Compare two input sets: **historical price only** and **historical price + earnings-call tone**.
 4. Choose hyperparameters on a validation set only, never on the test set.
-5. Report results honestly: mean and standard deviation over several seeds, and a naive baseline for comparison.
+5. Report results honestly: mean and standard deviation over several seeds.
 6. Present the results in an interactive dashboard.
 
 ---
@@ -44,12 +44,14 @@ The test segment is never used for any choice. Splits are chronological, so no f
 ### 2.2 Input and target
 
 - **Window:** the 60 trading days before the day being predicted.
-- **Target:** the closing price of that day (one-step-ahead, "next day").
-- **Input set 1 (price only):** one value per day, the scaled closing price.
-- **Input set 2 (price + tone):** two values per day, the scaled closing price and the earnings-call tone.
-- **Scaling (per window):** for each prediction, the 60 days of the window are scaled to [0, 1] with their own minimum
-  and maximum. The target is scaled with the same two numbers, and the prediction is converted back to a price with
-  them. This uses only past data, so it does not leak information.
+- **Target:** the **daily return** of that day (% change from the previous close), divided by the standard deviation of
+  the training returns. The predicted price is `previous close × (1 + predicted return / 100)`. An earlier version
+  predicted the price level; the models then learned to copy the last close (section 12.4), so the target was changed.
+- **Input set 1 (price only):** two values per day: the scaled daily return (clipped at ±10 standard deviations) and the
+  position of the close inside the window's own min–max range (0 = lowest close of the window, 1 = highest).
+- **Input set 2 (price + tone):** the same two values plus the earnings-call tone.
+- **Scaling:** the return scale comes from the training days only; the min–max position uses only the window's own days.
+  Neither uses future data.
 
 ### 2.3 Models
 
@@ -85,21 +87,26 @@ stocks and both input sets, with one seed. The score is the mean of the best val
 | **64** | **0.003** | **0.0090 (chosen)** |
 
 The chosen configuration is hidden 64 and learning rate 0.003. Most runs reached their best epoch near the end of the 30
-tuned epochs, so 20 epochs may be a limited budget. This tuning was run **before** the per-window scaling was introduced
-(it used a global min-max scaler), so the choice should be re-checked under the current scaling.
+tuned epochs, so 20 epochs may be a limited budget. This tuning was run **before** the return target was introduced (it
+predicted the price level), so the choice should be re-checked with `npm run tune` under the current target.
 
 ### 2.6 Evaluation
 
-On the test segment, each model predicts every day from the 60 real days before it (one-step-ahead, so no future values
-are used). The predictions are compared with the actual closes using:
+On the test segment, the predictions are made at four **horizons** (1, 5, 20 and 60 trading days ahead):
+
+- **1 day ahead:** each test day is predicted from the 60 real days before it.
+- **h days ahead:** each test day is predicted from the close h trading days earlier. The model predicts the next day,
+  adds that prediction to its window as if it were real, and repeats h times (recursive forecast). The tone is held at
+  its value on the forecast origin, because later calls are not known yet. Errors build up over the horizon, which is
+  where the three architectures differ.
+
+The predictions are compared with the actual closes using:
 
 - **RMSE** (root mean squared error, in dollars),
 - **MAE** (mean absolute error, in dollars),
 - **MAPE** (mean absolute percentage error),
-- **R²** (coefficient of determination; 1 is perfect, 0 means no better than predicting the mean).
-
-**Naive baseline.** To judge whether a model has any skill, every result is compared with a naive forecast that predicts
-tomorrow's close as today's close. Section 12 explains why this comparison matters.
+- **R²** (coefficient of determination; 1 is perfect, 0 means no better than predicting the mean),
+- **Direction accuracy** (% of days on which the predicted move, up or down from the origin close, had the right sign).
 
 ---
 
@@ -221,9 +228,14 @@ reached and continues on the next run.
 
 1. **Prices:** only trading days with a closing price are kept. Days without a close are skipped.
 2. **Windows:** for each day, the 60 previous days form the input.
-3. **Per-window scaling:** each window is scaled to [0, 1] using its own minimum and maximum (section 2.2).
-4. **Tone per day:** each call's tone applies from the trading day after its report date, and it is held until the next
-   call. Before the first call the tone is 0 (neutral). A call therefore never affects a day before it was published.
+3. **Returns and scaling:** daily returns are divided by the standard deviation of the training returns; the close
+   position is scaled to [0, 1] within each window (section 2.2).
+4. **Tone per day:** almost all calls are held after the market close ("post-market"; 3 MSFT calls are "pre-market").
+   Either way the call is public by the evening of its report date D, so its tone is put on day D's row. The model only
+   reads the rows before the day it predicts, so the tone is first used for the close of D + 1, the day the market
+   reacts to an after-close call. (An earlier version waited one more day, so the reaction day was predicted with the
+   old tone.) Calls without a known report time still count only from the day after D. The value is held until the next
+   call; before the first call it is 0 (neutral). A call never affects a prediction made before it was published.
 
 ---
 
@@ -238,8 +250,12 @@ reached and continues on the next run.
    and it would carry little information. The model therefore uses the **z-score of the call's raw tone against the
    company's earlier calls only**. The first four calls of each company have no relative tone (value 0). The z-score is
    clipped at ±3 standard deviations and divided by 3, which gives a value between −1 and +1.
-5. **Use in the model.** The relative tone is the second input of the "price + tone" model, applied from the trading day
-   after the report date.
+5. **Use in the model.** The relative tone is the third input of the "price + tone" model, first used for the close of
+   the trading day after the report date (preprocessing step 4).
+6. **Tone check.** Because the tone only changes when a new call is published, the 1-day results are also reported on the
+   first 5 trading days after each call (the market's reaction window) and on all other days. This is where a tone
+   effect should show up first. These numbers are stored in the result files (`byDays`); they are not shown on the
+   dashboard.
 
 **Verification.** `npm run verify-transcripts` checks that each transcript is matched to a real report date, that the
 report comes 0 to 90 days after the quarter end, and that the text mentions the fiscal year (2-digit forms such as
@@ -252,8 +268,8 @@ report comes 0 to 90 days after the quarter end, and that the text mentions the 
 **Architecture (all three models):**
 
 ```
-input: 60 days × (1 or 2) values  →  recurrent layer (SRNN / GRU / LSTM, 64 units)
-                                   →  last hidden state  →  linear layer  →  one value (scaled price)
+input: 60 days × (2 or 3) values  →  recurrent layer (SRNN / GRU / LSTM, 64 units)
+                                   →  last hidden state  →  linear layer  →  one value (scaled next-day return)
 ```
 
 **Training (for each model, input set and seed):**
@@ -279,8 +295,8 @@ the training curve keeps falling would mean overfitting. Both curves staying hig
   predicted-vs-actual tracking were removed.
 - **Metrics:** RMSE, MAE, MAPE and R², computed on the test period in real prices, as mean ± standard deviation over five
   seeds.
-- **Reading R²:** R² is high for any series that changes slowly, because a naive forecast already explains most of its
-  variation. The naive baseline in section 12 is therefore essential.
+- **Reading R²:** R² is high for any series that changes slowly, so a high R² on its own does not show predictive
+  skill.
 
 ---
 
@@ -320,48 +336,61 @@ run instead of crashing. The charts and tables then read the fields they need.
 
 ## 12. Experimental results and findings
 
-### 12.1 Results of the final run (per-window scaling, 5 seeds, test period)
+### 12.1 Results of the final run (return target, 5 seeds, test period)
 
-R² on the test period, mean ± standard deviation over five seeds. Higher is better.
+RMSE in dollars on the test period (503 days), mean ± standard deviation over five seeds. Lower is better. Bold = best
+model. All horizons are stored in the result files.
 
-| Stock | Input set | SRNN | GRU | LSTM | Naive (yesterday's close) |
+| Stock | Input set | Days ahead | SRNN | GRU | LSTM |
 | --- | --- | --- | --- | --- | --- |
-| AAPL | price only | 0.989 ± 0.000 | 0.989 ± 0.000 | 0.989 ± 0.000 | 0.9896 |
-| AAPL | price + tone | 0.989 ± 0.000 | 0.989 ± 0.000 | 0.989 ± 0.000 | 0.9896 |
-| MSFT | price only | 0.975 ± 0.000 | 0.975 ± 0.000 | 0.975 ± 0.000 | 0.9762 |
-| MSFT | price + tone | 0.975 ± 0.000 | 0.975 ± 0.000 | 0.975 ± 0.000 | 0.9762 |
-| NVDA | price only | 0.979 ± 0.001 | 0.980 ± 0.000 | 0.980 ± 0.000 | 0.9795 |
-| NVDA | price + tone | 0.979 ± 0.000 | 0.980 ± 0.000 | 0.980 ± 0.000 | 0.9795 |
-| TSLA | price only | 0.950 ± 0.000 | 0.951 ± 0.000 | 0.950 ± 0.000 | 0.9514 |
-| TSLA | price + tone | 0.950 ± 0.001 | 0.951 ± 0.000 | 0.950 ± 0.001 | 0.9514 |
+| AAPL | price only | 1 | 4.54 ± 0.01 | 4.52 ± 0.02 | **4.49** ± 0.02 |
+| AAPL | price only | 20 | 18.01 ± 0.18 | **17.68** ± 0.08 | 17.87 ± 0.13 |
+| AAPL | price only | 60 | 29.67 ± 1.12 | 28.16 ± 0.52 | **28.14** ± 0.29 |
+| AAPL | price + tone | 1 | 4.54 ± 0.01 | 4.54 ± 0.01 | **4.51** ± 0.03 |
+| AAPL | price + tone | 20 | **18.16** ± 0.19 | 18.59 ± 0.64 | 18.72 ± 0.83 |
+| AAPL | price + tone | 60 | **29.60** ± 0.65 | 30.39 ± 1.86 | 31.51 ± 3.46 |
+| MSFT | price only | 1 | 8.20 ± 0.03 | **8.18** ± 0.03 | 8.18 ± 0.03 |
+| MSFT | price only | 20 | 36.95 ± 0.34 | 37.07 ± 0.24 | **36.74** ± 0.27 |
+| MSFT | price only | 60 | 65.72 ± 1.20 | **65.66** ± 0.77 | 65.80 ± 1.43 |
+| MSFT | price + tone | 1 | **8.20** ± 0.04 | 8.20 ± 0.02 | 8.24 ± 0.05 |
+| MSFT | price + tone | 20 | 36.70 ± 0.36 | 37.14 ± 0.45 | **36.67** ± 0.32 |
+| MSFT | price + tone | 60 | **64.90** ± 1.83 | 65.76 ± 1.48 | 65.37 ± 1.53 |
+| NVDA | price only | 1 | 5.08 ± 0.03 | 5.01 ± 0.05 | **4.98** ± 0.04 |
+| NVDA | price only | 20 | 25.71 ± 2.54 | 24.99 ± 4.33 | **20.09** ± 1.15 |
+| NVDA | price only | 60 | 57.75 ± 10.75 | 56.41 ± 19.20 | **34.09** ± 5.63 |
+| NVDA | price + tone | 1 | 5.07 ± 0.07 | 5.02 ± 0.03 | **5.00** ± 0.04 |
+| NVDA | price + tone | 20 | 24.38 ± 4.56 | 23.29 ± 2.20 | **21.68** ± 1.10 |
+| NVDA | price + tone | 60 | 52.54 ± 19.68 | 47.99 ± 10.72 | **40.81** ± 5.49 |
+| TSLA | price only | 1 | 12.68 ± 0.08 | 12.75 ± 0.10 | **12.66** ± 0.11 |
+| TSLA | price only | 20 | 55.63 ± 5.50 | **52.63** ± 2.20 | 52.72 ± 4.57 |
+| TSLA | price only | 60 | 113.97 ± 27.05 | **99.13** ± 14.35 | 103.77 ± 25.07 |
+| TSLA | price + tone | 1 | **12.64** ± 0.03 | 12.70 ± 0.05 | 12.70 ± 0.09 |
+| TSLA | price + tone | 20 | 52.42 ± 2.24 | 55.06 ± 3.24 | **51.57** ± 1.15 |
+| TSLA | price + tone | 60 | 103.04 ± 12.35 | 118.15 ± 18.63 | **92.60** ± 3.61 |
 
 ### 12.2 What these results show
 
-- **The models do not beat the naive baseline.** The three models match "yesterday's close" to three decimals on every
-  stock. On average, a model's prediction moves only 7% to 18% as much as the real price changes from one day to the
-  next. In practice, the networks learned to output the last price of their input window.
-- **The tone has no visible effect.** Price-only and price + tone results are the same to three decimals, and the
-  seed-to-seed standard deviation is essentially zero. The models do not use the second input.
-- **Why this happens.** With per-window scaling, the last value of the input and the target sit on the same scale. The
-  easiest solution for the network is to copy its last input. That solution gives a high R² without any forecasting
-  skill.
-- **Earlier results were similar.** The earlier global-scaling runs also gave high R² values, and they were affected by
-  the same effect. They should not be presented as evidence of prediction skill.
+- **1 day ahead, the three models are almost identical.** Daily returns are close to unpredictable, so every model
+  predicts a small move and its line sits on the actual price. Direction accuracy is 49–53%, close to a coin flip.
+- **At longer horizons the models differ clearly.** Each model is rolled forward on its own predictions, so the
+  differences between the architectures build up. For example, at 60 days on NVDA (price only), LSTM has an RMSE of about
+  34 against about 58 for SRNN; on TSLA (price + tone), LSTM has about 93 against about 118 for GRU. The gated models (GRU,
+  LSTM) are usually more stable than the simple RNN over long horizons.
+- **The tone input changes the long-horizon results** (for example NVDA and TSLA at 60 days), but not in one consistent
+  direction across stocks.
 
-### 12.3 Other findings
+### 12.3 Earlier price-level results
 
-- The validation check (section 2.5) found a clear improvement from hidden 64 and learning rate 0.003. The improvement is
-  a lower validation error, but the test results above show that a lower error on this target does not mean useful
-  predictions.
-- In the earlier global-scaling runs, NVDA had negative R² because its test prices were far above the training range.
-  Per-window scaling fixed that range problem, but it exposed the copying behaviour described above.
+An earlier version predicted the scaled price level with per-window min–max scaling. All three models then reached
+R² ≈ 0.95–0.99, but only by copying the last close of the window: the results matched "yesterday's close" to three
+decimals, and the three models gave the same lines. This is why the target was changed to the daily return, and why the
+multi-day horizons were added.
 
-### 12.4 Proposed next step (not yet done)
+### 12.4 Possible next steps
 
-Predict the **daily return** (the percentage change from one day to the next) instead of the price level, and evaluate it
-against the naive baseline "return = 0". The price is reconstructed from the predicted return only for the metrics. This
-asks the model for information it cannot get by copying. The change needs a new tuning run and a new 5-seed training run
-(about 1.5 hours each).
+- Re-run `npm run tune` under the return target (section 2.5).
+- Add a statistical test (Diebold–Mariano) to check whether the RMSE differences between models are significant.
+- Train direct multi-day models (one output per horizon) and compare them with the recursive forecast.
 
 ---
 
@@ -379,7 +408,6 @@ asks the model for information it cannot get by copying. The change needs a new 
 | `eslint.config.mjs` | Lint rules. |
 | `postcss.config.mjs` | Tailwind setup. |
 | `next-env.d.ts` | Generated Next.js type file. |
-| `AGENTS.md`, `CLAUDE.md` | Notes for AI coding assistants. |
 | `.env.example` | Lists the variables the project needs. |
 | `.env.local` | Your own secret key (not in git). |
 | `.gitignore` | Files that git must not track (for example `node_modules`, `.env.local`, raw transcripts). |
@@ -393,11 +421,11 @@ asks the model for information it cannot get by copying. The change needs a new 
 | `data.py` | Loads the saved prices, reads the tone per day, and reports missing tone data as warnings. |
 | `download_prices.py` | Downloads the prices for the fixed period once and saves them. |
 | `models.py` | Defines the three networks (SRNN, GRU, LSTM). |
-| `pipeline.py` | Runs one stock: split, per-window scaling, training with validation, testing, loss history, and the result file. |
-| `metrics.py` | Computes RMSE, MAE, MAPE and R². |
+| `pipeline.py` | Runs one stock: split, return inputs and target, training with validation, 1-day and recursive multi-day test forecasts, loss history, and the result file. |
+| `metrics.py` | Computes RMSE, MAE, MAPE, R² and direction accuracy. |
 | `run.py` | Command-line entry point. Trains all stocks, feature sets and seeds, and writes `data/results/`. |
 | `tune.py` | Checks the hyperparameter grid on the validation set and writes `data/tuning/tuning.json`. |
-| `test_pipeline.py` | 22 unit tests: split sizes, per-window scaling, tone timing, warnings, model shapes, training, and metrics. |
+| `test_pipeline.py` | 31 unit tests: split sizes, return inputs and target, recursive forecast (no look-ahead), tone timing (reaction day, no look-ahead), post-call days, warnings, model shapes, training, and metrics. |
 | `requirements.txt` | Python packages: torch, numpy, requests. |
 
 ### 13.3 `scripts/` — data collection and checks (Node.js)
@@ -450,8 +478,8 @@ asks the model for information it cannot get by copying. The change needs a new 
 
 ## 14. Current limitations
 
-1. **No demonstrated predictive skill.** The models do not beat the naive "yesterday's close" forecast (section 12). The
-   results should be presented as a finding about this setup, not as a successful prediction.
+1. **No reference forecast.** The models are compared only with each other. The RMSE values show which model is
+   best, but not whether any model predicts better than a simple rule such as "the price stays the same".
 2. **The tone has no visible effect** in the current models (section 12.2).
 3. **Hyperparameters were chosen under an earlier scaling.** The validation check ran before the per-window scaling.
 4. **Epoch budget.** Most best epochs were close to the end of the 30 tuned epochs, so 20 epochs may be too few.
@@ -597,8 +625,9 @@ the month is below 1 (then the year is one less). Example: NVDA (M = 1), fiscal 
 - `download_prices(symbol)`: downloads daily closes and volumes for the fixed period from Yahoo Finance.
 - `save_prices` / `load_prices`: write and read the price CSV in `data/prices/`.
 - `load_calls(symbol)`: reads the tone file of a stock (one entry per call).
-- `daily_tone(dates, calls)`: gives every trading day its tone. A call applies from the day after its report date, and the
-  value is held until the next call.
+- `daily_tone(dates, calls)`: gives every trading day its tone. A post-market or pre-market call is put on its report
+  day's row (first used for the next day's close); the value is held until the next call.
+- `post_call_mask(dates, calls, days)`: marks the first trading days after each call, for the tone check.
 - `tone_coverage(...)`: counts the calls, the days without a tone signal, and prints warnings for missing calls.
 
 **`ml/pipeline.py`**

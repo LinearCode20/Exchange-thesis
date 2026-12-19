@@ -110,29 +110,57 @@ def load_calls(symbol: str) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8")).get("calls", [])
 
 
-def daily_tone(dates: list[str], calls: list[dict]) -> np.ndarray:
-    """Tone value for each trading day.
+# Report times after which the call is public by the end of its report day.
+KNOWN_BY_CLOSE = ("post-market", "pre-market")
 
-    A call with report date D only counts from trading days strictly after D (the market
-    must see the results first). The value is held until the next call. Days before the
-    first call are neutral (0); callers must report that with `tone_coverage`."""
+
+def tone_start(call: dict) -> tuple[str, bool]:
+    """(report date, counts on the report day itself?).
+
+    A post-market or pre-market call is public by the evening of its report date D, so its tone is
+    put on day D's row. A model only reads the rows BEFORE the day it predicts, so this tone is first
+    used for the close of D + 1: the day the market reacts to an after-close call. A call without a
+    known report time is treated conservatively and counts from the trading day after D."""
+    return call["callDate"], call.get("reportTime", "") in KNOWN_BY_CLOSE
+
+
+def daily_tone(dates: list[str], calls: list[dict]) -> np.ndarray:
+    """Tone value for each trading day (the row the model reads as input).
+
+    See tone_start for the day a call starts to count. The value is held until the next call.
+    Days before the first call are neutral (0); callers must report that with `tone_coverage`."""
     ordered = sorted(calls, key=lambda c: c["callDate"])
     out = np.zeros(len(dates))
     current = 0.0
     j = 0
     for i, day in enumerate(dates):
-        while j < len(ordered) and ordered[j]["callDate"] < day:
-            current = float(ordered[j]["tone"])
-            j += 1
+        while j < len(ordered):
+            start, same_day = tone_start(ordered[j])
+            if start < day or (same_day and start == day):
+                current = float(ordered[j]["tone"])
+                j += 1
+            else:
+                break
         out[i] = current
     return out
+
+
+def post_call_mask(dates: list[str], calls: list[dict], days: int) -> np.ndarray:
+    """True on the first `days` trading days strictly after each call's report date: the days on
+    which the market reacts to the call (for an after-close call, the first of them is the reaction day)."""
+    mask = np.zeros(len(dates), dtype=bool)
+    for c in calls:
+        first = next((i for i, d in enumerate(dates) if d > c["callDate"]), None)
+        if first is not None:
+            mask[first : first + days] = True
+    return mask
 
 
 def tone_coverage(dates: list[str], calls: list[dict], expected_quarters: int | None = None) -> dict:
     """How much of the period has a real tone, and what is missing. Never silent: the warnings
     are printed and stored in the results file."""
     first_call = min((c["callDate"] for c in calls), default=None)
-    days_before_first_call = sum(1 for d in dates if first_call is None or d <= first_call)
+    days_before_first_call = sum(1 for d in dates if first_call is None or d < first_call)
     neutral_calls = sum(1 for c in calls if c.get("toneZ") is None)
     info = {
         "calls": len(calls),

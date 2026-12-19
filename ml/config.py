@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Config:
-    window: int = 60  # input window (trading days) for the one-step-ahead prediction
+    window: int = 60  # input window (trading days) before each predicted day
     hidden: int = 64  # recurrent hidden units (same for all models); chosen on validation (ml/tune.py)
     epochs: int = 20  # same training budget for all models
     batch: int = 32
@@ -62,7 +62,15 @@ EXPECTED_QUARTERS = 40  # fiscal quarters whose call falls inside data/period.js
 # Seed offsets so the three models do not share an initialisation stream.
 MODEL_SEED_OFFSET = {"srnn": 101, "gru": 202, "lstm": 303}
 
-# The two input feature sets shown on the dashboard. Value = number of input features per day.
-FEATURE_SETS = {"price": 1, "price+transcript": 2}
+# The two input feature sets shown on the dashboard. Value = number of input features per day:
+# price = daily return + position of the close in its window; price+transcript adds the call tone.
+FEATURE_SETS = {"price": 2, "price+transcript": 3}
+
+# Test forecasts are reported 1, 5, 20 and 60 trading days ahead (recursive forecast, see pipeline.py).
+HORIZONS = (1, 5, 20, 60)
+
+# Tone check: the 1-day results are also reported on the first 5 trading days after each earnings
+# call (the market's reaction window), where the tone should matter most, and on all other days.
+POST_CALL_DAYS = 5
 
 DEFAULT = Config()

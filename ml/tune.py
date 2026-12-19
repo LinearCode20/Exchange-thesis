@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import DEFAULT, FEATURE_SETS, MODEL_SEED_OFFSET, STOCKS, TUNING_GRID  # noqa: E402
 from data import daily_tone, load_calls, load_prices  # noqa: E402
-from pipeline import MODEL_KINDS, split_bounds, train_one, window_samples  # noqa: E402
+from pipeline import MODEL_KINDS, return_scale, split_bounds, train_one, window_samples  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "data" / "tuning"
@@ -34,7 +34,7 @@ TUNE_SEED = 42
 
 
 def prepared(symbol: str, cfg):
-    """Scaled closes, tone and window arrays for one stock. Only training and validation are returned."""
+    """Closes, tone and split bounds for one stock. Only training and validation are used."""
     rows = load_prices(symbol)
     dates = [r[0] for r in rows]
     closes = np.array([r[1] for r in rows])
@@ -58,8 +58,11 @@ def main() -> int:
         cfg = replace(DEFAULT, hidden=hidden, lr=lr, epochs=TUNE_EPOCHS)
         for symbol, (closes, tone, val_start, train_end) in data.items():
             for key, n_features in FEATURE_SETS.items():
-                X_tr, y_tr, _, _ = window_samples(closes, tone, range(cfg.window, val_start), cfg.window, n_features)
-                X_va, y_va, _, _ = window_samples(closes, tone, range(val_start, train_end), cfg.window, n_features)
+                scale = return_scale(closes, val_start)
+                X_tr, y_tr, _, _ = window_samples(closes, tone, range(cfg.window + 1, val_start), cfg.window,
+                                                  n_features, scale)
+                X_va, y_va, _, _ = window_samples(closes, tone, range(val_start, train_end), cfg.window,
+                                                  n_features, scale)
                 for kind in MODEL_KINDS:
                     _, info = train_one(kind, X_tr, y_tr, X_va, y_va, n_features, cfg,
                                         TUNE_SEED + MODEL_SEED_OFFSET[kind])

@@ -6,6 +6,41 @@ limitations.
 
 **Not financial advice.** The project is for thesis and educational use only.
 
+## Contents
+
+1. [Project aim and objectives](#1-project-aim-and-objectives)
+2. [Research methodology](#2-research-methodology)
+3. [Project architecture and workflow](#3-project-architecture-and-workflow)
+4. [Programming languages and their purposes](#4-programming-languages-and-their-purposes)
+5. [Technologies, frameworks, libraries and tools](#5-technologies-frameworks-libraries-and-tools)
+6. [Data sources and data collection](#6-data-sources-and-data-collection)
+7. [Data preprocessing](#7-data-preprocessing)
+8. [Earnings-call transcript processing and sentiment analysis](#8-earnings-call-transcript-processing-and-sentiment-analysis)
+9. [Model architecture, training and testing process](#9-model-architecture-training-and-testing-process)
+10. [Prediction methodology and performance evaluation](#10-prediction-methodology-and-performance-evaluation)
+11. [Frontend and backend functionality and their integration](#11-frontend-and-backend-functionality-and-their-integration)
+12. [Experimental results and findings](#12-experimental-results-and-findings)
+13. [Purpose of the main files and folders](#13-purpose-of-the-main-files-and-folders)
+14. [Current limitations](#14-current-limitations)
+15. [Setup and commands](#15-setup-and-commands)
+16. [Deployment](#16-deployment)
+17. [Quality checks](#17-quality-checks)
+18. [Dictionary source and citation](#18-dictionary-source-and-citation)
+19. [Reference: formulas](#19-reference-formulas)
+20. [Reference: all parameters](#20-reference-all-parameters)
+21. [Reference: what the main functions do](#21-reference-what-the-main-functions-do)
+22. [Reference: data counts](#22-reference-data-counts)
+23. [Reference: result file contents](#23-reference-result-file-contents)
+
+### Quick start
+
+```bash
+npm install          # JavaScript packages
+npm run dev          # dashboard at http://localhost:3000 (reads the committed results; no key, no Python)
+```
+
+Training the models again needs Python with PyTorch (section 15).
+
 ---
 
 ## 1. Project aim and objectives
@@ -31,13 +66,17 @@ information (the tone of the call transcript) improves the prediction.
 
 - **Study period:** 2016-12-01 to 2026-12-01 (end exclusive), fixed in `data/period.json`. Prices cover 2,512 trading
   days per stock (2016-12-01 to 2026-11-30).
-- **Chronological split** of the daily series (AAPL dates shown):
+- **Chronological split** of the daily series (the dates are the same for all four stocks):
 
-| Segment | Share | Windows / days | Dates | Used for |
+| Segment | Share | Days (windows) | Dates | Used for |
 | --- | --- | --- | --- | --- |
-| Training | 70% of days | 1,698 windows | 2017-03-01 → 2023-11-27 | fitting the weights |
+| Input history | first 61 days | — | 2016-12-01 → 2017-03-01 | the first 60-day window (and the close before it); never predicted |
+| Training | ≈ 68% of days | 1,697 windows | 2017-03-02 → 2023-11-27 | fitting the weights |
 | Validation | 10% of days | 251 windows | 2023-11-28 → 2024-11-25 | choosing the best epoch and the hyperparameters |
 | Testing | final 20% | 503 days | 2024-11-26 → 2026-11-30 | reporting the results, once per run |
+
+The rule is in `split_bounds` (`ml/pipeline.py`): testing is the last 20% of the days, validation is the 10% of days just
+before it, and training is everything in between after the first window.
 
 The test segment is never used for any choice. Splits are chronological, so no future information enters training.
 
@@ -87,8 +126,9 @@ stocks and both input sets, with one seed. The score is the mean of the best val
 | **64** | **0.003** | **0.0090 (chosen)** |
 
 The chosen configuration is hidden 64 and learning rate 0.003. Most runs reached their best epoch near the end of the 30
-tuned epochs, so 20 epochs may be a limited budget. This tuning was run **before** the return target was introduced (it
-predicted the price level), so the choice should be re-checked with `npm run tune` under the current target.
+tuned epochs, so 20 epochs may be a limited budget. The stored result (`data/tuning/tuning.json`, 2026-12-08) was produced
+**before** the return target was introduced, when the models predicted the price level. `ml/tune.py` itself already uses
+the current return inputs, so running `npm run tune` again re-checks the choice under the current target.
 
 ### 2.6 Evaluation
 
@@ -98,7 +138,10 @@ On the test segment, the predictions are made at four **horizons** (1, 5, 20 and
 - **h days ahead:** each test day is predicted from the close h trading days earlier. The model predicts the next day,
   adds that prediction to its window as if it were real, and repeats h times (recursive forecast). The tone is held at
   its value on the forecast origin, because later calls are not known yet. Errors build up over the horizon, which is
-  where the three architectures differ.
+  where the three architectures differ. The forecasts start 60 days before the test segment, so every test day has a
+  prediction for every horizon, and they only use data known on their origin day.
+- **Post-call check:** the 1-day results are also computed separately for the first 5 trading days after each earnings
+  call (40–42 test days per stock) and for all other test days.
 
 The predictions are compared with the actual closes using:
 
@@ -280,8 +323,9 @@ input: 60 days × (2 or 3) values  →  recurrent layer (SRNN / GRU / LSTM, 64 u
 4. Keep the weights of the epoch with the lowest validation MSE.
 5. Repeat for 20 epochs.
 
-**Testing:** the kept model predicts each test day from the 60 real days before it. The predictions are converted to prices
-and compared with the actual closes.
+**Testing:** the kept model predicts each test day from the 60 real days before it (1 day ahead), and is also rolled
+forward on its own predictions for 5, 20 and 60 days (section 2.6). The predicted returns are converted to prices and
+compared with the actual closes.
 
 **Loss curves.** The dashboard shows the training and validation MSE for every epoch. A validation curve that rises while
 the training curve keeps falling would mean overfitting. Both curves staying high would mean underfitting.
@@ -290,13 +334,20 @@ the training curve keeps falling would mean overfitting. Both curves staying hig
 
 ## 10. Prediction methodology and performance evaluation
 
-- **What is predicted:** the closing price of the next trading day, for every day of the test period.
-- **What is not predicted:** there is **no future forecast** beyond the data. The earlier 60-day forecast and the
-  predicted-vs-actual tracking were removed.
-- **Metrics:** RMSE, MAE, MAPE and R², computed on the test period in real prices, as mean ± standard deviation over five
-  seeds.
+- **What is predicted:** the closing price of every test day, from the next-day return the model predicts. Each test day
+  is predicted 1, 5, 20 and 60 trading days ahead (the longer horizons by the recursive forecast of section 2.6).
+- **What is not predicted:** there is **no forecast beyond the end of the data** (2026-11-30). All predictions are made
+  for days whose actual close is known, so they can be checked.
+- **Metrics:** RMSE, MAE, MAPE, R² and direction accuracy, computed on the test period in real prices, as mean ± standard
+  deviation over five seeds (formulas in section 19).
 - **Reading R²:** R² is high for any series that changes slowly, so a high R² on its own does not show predictive
   skill.
+- **Reading direction accuracy:** 50% is what a coin flip would give. Over long horizons, a stock that rose during the
+  test period gives a high direction accuracy to any model that predicts a rise, so this number should be read together
+  with the error metrics.
+- **Where the results are shown:** the dashboard shows the 1-day results (RMSE, MAE, MAPE, R²). The 5-, 20- and 60-day
+  results, the direction accuracy and the post-call results are stored in the result files (section 23) and listed in
+  section 12.
 
 ---
 
@@ -316,13 +367,13 @@ without any file-system access. The route returns HTTP 404 for an unknown stock.
 
 | Part | File | What it does |
 | --- | --- | --- |
-| Page | `app/page.tsx` | Title, selectors (stock, model, input features), and the stock view. |
+| Page | `app/page.tsx` | Title, selectors (stock, model, input features), and the stock view. The model selector chooses which model's predictions are drawn; the input-features selector chooses price only or price + tone. |
 | Stock view | `components/dashboard/StockView.tsx` | Loads one stock from `/api/predict` and lays out all the sections. While a new stock loads, the previous one stays on screen, dimmed. |
 | Summary tiles | `components/dashboard/ui.tsx` | "10 Years" and "80 / 20" cards. |
 | Warning banner | `StockView.tsx` | Shown when transcript coverage is incomplete on the price + tone view. |
 | Price history | `PriceHistoryChart.tsx` | Ten years of closes, with the test-period predictions drawn over the test period. |
-| Test chart | `TestChart.tsx` | Actual prices against each model's predictions on the test period. |
-| Metrics | `MetricsTables.tsx` | Model performance (mean ± std) and the price-only against price + tone comparison. |
+| Test chart | `TestChart.tsx` | Actual prices against each model's 1-day predictions on the test period (first seed). |
+| Metrics | `MetricsTables.tsx` | 1-day model performance (RMSE, MAE, MAPE, R², mean ± std) and the price-only against price + tone comparison (ablation). |
 | Loss curves | `LossChart.tsx` | Training and validation MSE per epoch. |
 | Predictions table | `PredictionTable.tsx` | Every test day: actual price, each model's prediction, and the error in %. |
 | Earnings calls | `CallsTable.tsx` | Each call: report date, positive and negative word counts, raw tone, relative tone, and tone used. |
@@ -339,45 +390,87 @@ run instead of crashing. The charts and tables then read the fields they need.
 ### 12.1 Results of the final run (return target, 5 seeds, test period)
 
 RMSE in dollars on the test period (503 days), mean ± standard deviation over five seeds. Lower is better. Bold = best
-model. All horizons are stored in the result files.
+model in the row.
 
 | Stock | Input set | Days ahead | SRNN | GRU | LSTM |
 | --- | --- | --- | --- | --- | --- |
 | AAPL | price only | 1 | 4.54 ± 0.01 | 4.52 ± 0.02 | **4.49** ± 0.02 |
+| AAPL | price only | 5 | 10.31 ± 0.03 | 10.28 ± 0.03 | **10.22** ± 0.05 |
 | AAPL | price only | 20 | 18.01 ± 0.18 | **17.68** ± 0.08 | 17.87 ± 0.13 |
 | AAPL | price only | 60 | 29.67 ± 1.12 | 28.16 ± 0.52 | **28.14** ± 0.29 |
 | AAPL | price + tone | 1 | 4.54 ± 0.01 | 4.54 ± 0.01 | **4.51** ± 0.03 |
+| AAPL | price + tone | 5 | **10.34** ± 0.02 | 10.42 ± 0.09 | 10.35 ± 0.08 |
 | AAPL | price + tone | 20 | **18.16** ± 0.19 | 18.59 ± 0.64 | 18.72 ± 0.83 |
 | AAPL | price + tone | 60 | **29.60** ± 0.65 | 30.39 ± 1.86 | 31.51 ± 3.46 |
 | MSFT | price only | 1 | 8.20 ± 0.03 | **8.18** ± 0.03 | 8.18 ± 0.03 |
+| MSFT | price only | 5 | 18.82 ± 0.06 | 18.87 ± 0.04 | **18.78** ± 0.04 |
 | MSFT | price only | 20 | 36.95 ± 0.34 | 37.07 ± 0.24 | **36.74** ± 0.27 |
 | MSFT | price only | 60 | 65.72 ± 1.20 | **65.66** ± 0.77 | 65.80 ± 1.43 |
 | MSFT | price + tone | 1 | **8.20** ± 0.04 | 8.20 ± 0.02 | 8.24 ± 0.05 |
+| MSFT | price + tone | 5 | **18.77** ± 0.05 | 18.90 ± 0.14 | 18.77 ± 0.07 |
 | MSFT | price + tone | 20 | 36.70 ± 0.36 | 37.14 ± 0.45 | **36.67** ± 0.32 |
 | MSFT | price + tone | 60 | **64.90** ± 1.83 | 65.76 ± 1.48 | 65.37 ± 1.53 |
 | NVDA | price only | 1 | 5.08 ± 0.03 | 5.01 ± 0.05 | **4.98** ± 0.04 |
+| NVDA | price only | 5 | 10.99 ± 0.36 | 10.75 ± 0.59 | **10.34** ± 0.21 |
 | NVDA | price only | 20 | 25.71 ± 2.54 | 24.99 ± 4.33 | **20.09** ± 1.15 |
 | NVDA | price only | 60 | 57.75 ± 10.75 | 56.41 ± 19.20 | **34.09** ± 5.63 |
 | NVDA | price + tone | 1 | 5.07 ± 0.07 | 5.02 ± 0.03 | **5.00** ± 0.04 |
+| NVDA | price + tone | 5 | 10.81 ± 0.60 | 10.58 ± 0.26 | **10.42** ± 0.15 |
 | NVDA | price + tone | 20 | 24.38 ± 4.56 | 23.29 ± 2.20 | **21.68** ± 1.10 |
 | NVDA | price + tone | 60 | 52.54 ± 19.68 | 47.99 ± 10.72 | **40.81** ± 5.49 |
 | TSLA | price only | 1 | 12.68 ± 0.08 | 12.75 ± 0.10 | **12.66** ± 0.11 |
+| TSLA | price only | 5 | 26.71 ± 0.75 | 26.64 ± 0.12 | **26.48** ± 0.78 |
 | TSLA | price only | 20 | 55.63 ± 5.50 | **52.63** ± 2.20 | 52.72 ± 4.57 |
 | TSLA | price only | 60 | 113.97 ± 27.05 | **99.13** ± 14.35 | 103.77 ± 25.07 |
 | TSLA | price + tone | 1 | **12.64** ± 0.03 | 12.70 ± 0.05 | 12.70 ± 0.09 |
+| TSLA | price + tone | 5 | **26.33** ± 0.32 | 26.74 ± 0.47 | 26.71 ± 0.62 |
 | TSLA | price + tone | 20 | 52.42 ± 2.24 | 55.06 ± 3.24 | **51.57** ± 1.15 |
 | TSLA | price + tone | 60 | 103.04 ± 12.35 | 118.15 ± 18.63 | **92.60** ± 3.61 |
+
+Other 1-day metrics (LSTM, price only): MAPE 1.22% (AAPL), 1.26% (MSFT), 2.14% (NVDA), 2.67% (TSLA); R² 0.951 to 0.990.
+
+**Direction accuracy (%)**, range over the three models (mean over five seeds):
+
+| Stock | Input set | 1 day | 5 days | 20 days | 60 days |
+| --- | --- | --- | --- | --- | --- |
+| AAPL | price only | 50.3–51.0 | 56.2–56.5 | 64.5–64.6 | 70.3–70.4 |
+| AAPL | price + tone | 50.1–50.9 | 48.4–54.2 | 52.7–61.1 | 53.4–67.1 |
+| MSFT | price only | 49.2–50.6 | 50.3–53.9 | 47.8–49.9 | 51.7–57.6 |
+| MSFT | price + tone | 50.2–50.5 | 51.2–52.8 | 47.6–50.7 | 51.1–55.1 |
+| NVDA | price only | 49.9–52.6 | 54.9–55.1 | 55.2–55.3 | 66.6–66.6 |
+| NVDA | price + tone | 50.5–52.8 | 54.9–55.1 | 55.3–55.3 | 66.6–66.6 |
+| TSLA | price only | 48.7–51.1 | 48.9–50.0 | 49.3–51.5 | 51.5–57.2 |
+| TSLA | price + tone | 48.9–50.3 | 48.6–49.3 | 50.7–51.0 | 54.6–57.6 |
+
+**Post-call check** (1-day RMSE in dollars: first 5 trading days after a call / all other test days, mean over five seeds):
+
+| Stock | Input set | SRNN | GRU | LSTM |
+| --- | --- | --- | --- | --- |
+| AAPL | price only | 6.78 / 4.29 | 6.74 / 4.28 | 6.72 / 4.25 |
+| AAPL | price + tone | 6.78 / 4.29 | 6.76 / 4.30 | 6.76 / 4.26 |
+| MSFT | price only | 17.67 / 6.78 | 17.53 / 6.79 | 17.65 / 6.77 |
+| MSFT | price + tone | 17.68 / 6.78 | 17.56 / 6.81 | 17.83 / 6.80 |
+| NVDA | price only | 8.89 / 4.57 | 8.53 / 4.55 | 8.51 / 4.53 |
+| NVDA | price + tone | 8.91 / 4.56 | 8.63 / 4.55 | 8.57 / 4.53 |
+| TSLA | price only | 14.59 / 12.50 | 14.72 / 12.57 | 14.59 / 12.48 |
+| TSLA | price + tone | 14.53 / 12.47 | 14.55 / 12.52 | 14.63 / 12.52 |
 
 ### 12.2 What these results show
 
 - **1 day ahead, the three models are almost identical.** Daily returns are close to unpredictable, so every model
-  predicts a small move and its line sits on the actual price. Direction accuracy is 49–53%, close to a coin flip.
+  predicts a small move and its line sits on the actual price. Direction accuracy is 48.7–52.8%, close to a coin flip.
 - **At longer horizons the models differ clearly.** Each model is rolled forward on its own predictions, so the
   differences between the architectures build up. For example, at 60 days on NVDA (price only), LSTM has an RMSE of about
   34 against about 58 for SRNN; on TSLA (price + tone), LSTM has about 93 against about 118 for GRU. The gated models (GRU,
-  LSTM) are usually more stable than the simple RNN over long horizons.
+  LSTM) are usually more stable than the simple RNN over long horizons, and the LSTM has the lowest RMSE most often.
 - **The tone input changes the long-horizon results** (for example NVDA and TSLA at 60 days), but not in one consistent
-  direction across stocks.
+  direction across stocks: adding the tone lowered the mean RMSE in 21 of the 48 stock × model × horizon cases.
+- **Earnings-call days are harder to predict.** The 1-day error in the 5 days after a call is higher than on other days
+  for every stock (on MSFT more than twice as high), because prices move most after a call. The tone does not reduce
+  this error.
+- **High long-horizon direction accuracy follows the trend.** On AAPL and NVDA, whose prices rose during the test period,
+  the 60-day direction accuracy reaches 66–70%; on NVDA all three models give the same value, which means they predict a
+  rise on almost every day.
 
 ### 12.3 Earlier price-level results
 
@@ -469,7 +562,7 @@ multi-day horizons were added.
 | `transcripts/<SYMBOL>/` | Raw transcripts (git-ignored). |
 | `transcripts/unavailable.json` | Quarters without a usable transcript, with the reason and the dates. |
 | `dictionaries/lm-words.json` | Loughran–McDonald positive, negative and uncertainty words. |
-| `results/` | One result file per stock: the data the dashboard shows. |
+| `results/` | One result file per stock: settings, split, price history, calls, metrics for every model, input set, horizon and seed, loss curves and test predictions (section 23). |
 | `tuning/tuning.json` | The hyperparameter check results. |
 | `tuning/tuning-2016-12-to-2026-11.json` | Earlier tuning result, kept for comparison. |
 | `verification/transcripts.json` | The transcript verification report. |
@@ -480,20 +573,24 @@ multi-day horizons were added.
 
 1. **No reference forecast.** The models are compared only with each other. The RMSE values show which model is
    best, but not whether any model predicts better than a simple rule such as "the price stays the same".
-2. **The tone has no visible effect** in the current models (section 12.2).
-3. **Hyperparameters were chosen under an earlier scaling.** The validation check ran before the per-window scaling.
+2. **The tone has no consistent effect** in the current models (section 12.2).
+3. **Hyperparameters were chosen under an earlier target.** The stored validation check ran when the models still
+   predicted the price level, before the return target (section 2.5).
 4. **Epoch budget.** Most best epochs were close to the end of the 30 tuned epochs, so 20 epochs may be too few.
-5. **Tone is a dictionary count,** not a language model. Audio is not analysed, and the word lists are general financial
-   lists, not tuned for earnings calls.
+5. **Tone is a dictionary count.** Words are counted one by one, so the context of a sentence (for example a negation)
+   is not taken into account. Audio is not analysed, and the word lists are general financial lists, not tuned for
+   earnings calls.
 6. **Relative tone needs history.** The first four calls of each company have no relative tone.
 7. **Call timing.** The real report dates come from Alpha Vantage. Whether a call happens before or after the market
    closes is only partly used.
 8. **Free data limits.** Alpha Vantage's free key allows 25 requests per day, and some quarters may have no transcript.
 9. **Limited model comparison.** Only three architectures are compared, with one hidden size and one learning rate after
    tuning.
-10. **Access control is not implemented.** Free (25 transcripts) and paid access would need user accounts and a database,
+10. **The dashboard shows only the 1-day results.** The other horizons, the direction accuracy and the post-call
+    results are only in the result files and in section 12.
+11. **Access control is not implemented.** Free (25 transcripts) and paid access would need user accounts and a database,
     which the project does not have.
-11. **Results are committed by hand.** The dashboard shows what was committed, and Vercel cannot run training.
+12. **Results are committed by hand.** The dashboard shows what was committed, and Vercel cannot run training.
 
 ---
 
@@ -501,6 +598,7 @@ multi-day horizons were added.
 
 ```bash
 npm install                                    # JavaScript packages
+python3 -m venv .venv && source .venv/bin/activate   # optional: npm scripts use .venv if it exists
 python -m pip install -r ml/requirements.txt   # Python packages (PyTorch, NumPy, requests)
 npm run dev                                    # dashboard at http://localhost:3000
 ```
@@ -509,6 +607,7 @@ npm run dev                                    # dashboard at http://localhost:3
 | --- | --- | --- |
 | `npm run dev` | Starts the dashboard | — |
 | `npm run build` | Production build | — |
+| `npm run start` | Serves the production build | `npm run build` first |
 | `npm run lint` | Lint check | — |
 | `npm run download-prices` | Downloads the prices for the fixed period | Yahoo access |
 | `npm run fetch-earnings-dates` | Downloads the real report dates | `ALPHAVANTAGE_API_KEY` |
@@ -517,9 +616,13 @@ npm run dev                                    # dashboard at http://localhost:3
 | `npm run verify-transcripts` | Checks transcripts against report dates | files only |
 | `npm run tune` | Hyperparameter check on the validation set (1–2 hours) | Python with PyTorch |
 | `npm run train` | Builds the tone and trains all models (about 1.5 hours) | Python with PyTorch |
-| `npm run test:ml` | Runs the 22 Python tests | Python with PyTorch |
+| `npm run test:ml` | Runs the 31 Python tests | Python with PyTorch |
 
-**Key:** `ALPHAVANTAGE_API_KEY` goes in `.env.local` on your own machine. It is never sent to the browser.
+**Key:** copy `.env.example` to `.env.local` and set `ALPHAVANTAGE_API_KEY`. It is only needed to download transcripts
+and report dates, and it is never sent to the browser.
+
+**Versions used for the committed results:** Python 3 with PyTorch 2.8.0, Node.js with Next.js 16.3.3, React 19.2.8 and
+Recharts 3.
 
 ---
 
@@ -534,7 +637,7 @@ is not run there. To update the results: train locally, commit `data/results/` a
 
 | Check | Result |
 | --- | --- |
-| Python unit tests (`npm run test:ml`) | 22 pass |
+| Python unit tests (`npm run test:ml`) | 31 pass |
 | TypeScript type check | Clean |
 | Lint | No errors |
 | Production build | Passes |
@@ -570,13 +673,19 @@ Journal of Finance, 66(1), 35–65.
     toneZ  = z                                    (null for the first 4 calls)
     tone   = clip(z, −3, +3) / 3                  (the value the model reads, in [−1, +1])
 
-**Per-window scaling (for the prediction of day i):**
+**Inputs and target (for the prediction of day i, window W = 60):**
 
-    lo    = min(close[i−60 … i−1])
-    span  = max(close[i−60 … i−1]) − lo          (replaced by 1 if the window is flat)
-    input = (close[j] − lo) / span,  for j in [i−60, i−1]
-    target= (close[i] − lo) / span
-    price = prediction × span + lo               (converted back after the model)
+    r_t        = (close_t / close_(t−1) − 1) × 100                 daily return in %
+    σ_train    = standard deviation of r_t over the training days only
+    input 1    = clip(r_t / σ_train, −10, +10),     for t in [i−60, i−1]
+    lo, hi     = min and max of close[i−60 … i−1]
+    input 2    = (close_t − lo) / max(hi − lo, 1e−8),  for t in [i−60, i−1]
+    input 3    = tone_t                              (price + tone only)
+    target     = r_i / σ_train
+    price_i    = close_(i−1) × (1 + prediction × σ_train / 100)
+
+**Recursive forecast (h days ahead):** from origin day o, predict day o + 1, append the predicted close to the window as if
+it were real, and repeat until day o + h. The tone of the forecast days is held at its value on day o.
 
 **Metrics (on the test period, in dollars):**
 
@@ -584,6 +693,8 @@ Journal of Finance, 66(1), 35–65.
     MAE  = mean( |pred − actual| )
     MAPE = mean( |pred − actual| / actual ) × 100          (days with actual = 0 are skipped)
     R²   = 1 − Σ(pred − actual)² / Σ(actual − mean(actual))²
+    DA   = % of days with sign(pred − ref) = sign(actual − ref)      (ref = last known close;
+                                                                    days with no price move are skipped)
 
 **Annualised volatility (stock statistics):** `std(daily returns) × sqrt(252) × 100`.
 
@@ -614,6 +725,9 @@ the month is below 1 (then the year is one less). Example: NVDA (M = 1), fiscal 
 | `SLEEP_MS` | 13000 | `scripts/fetch-transcripts.mjs` | Pause between requests (free-tier limit). |
 | `EXPECTED_QUARTERS` | 40 | `ml/config.py` | Fiscal quarters per stock expected in the study period. |
 | `MIN_RANGE` | 1e-8 | `ml/pipeline.py` | Smallest window range used for scaling (protects against division by zero). |
+| `RETURN_CLIP` | 10 | `ml/pipeline.py` | Scaled input returns beyond ±10 standard deviations are clipped. |
+| `HORIZONS` | 1, 5, 20, 60 | `ml/config.py` | Forecast horizons (trading days ahead) on the test period. |
+| `POST_CALL_DAYS` | 5 | `ml/config.py` | Trading days after each call used for the post-call check. |
 | Study period | 2016-12-01 → 2026-12-01 | `data/period.json` | Start inclusive, end exclusive. |
 
 ---
@@ -633,12 +747,17 @@ the month is below 1 (then the year is one less). Example: NVDA (M = 1), fiscal 
 **`ml/pipeline.py`**
 
 - `split_bounds(n, cfg)`: returns where validation and testing start.
-- `window_samples(closes, tone, targets, window, n_features)`: builds the inputs, the scaled targets, and the scaling
-  numbers for each target day (per-window scaling).
+- `returns_pct(closes)` / `return_scale(closes, end)`: daily returns in %, and their standard deviation over the training
+  days (the return scale).
+- `window_samples(closes, tone, targets, window, n_features, scale)`: builds the inputs, the scaled return targets and
+  the last known close for each target day.
+- `to_price(base, y, scale)`: turns a predicted scaled return back into a price.
+- `rollout(...)` / `horizon_predictions(...)`: the recursive forecast from each origin day, and the h-day-ahead
+  prediction of every test day.
 - `train_one(...)`: trains one model with Adam and MSE. Records the loss after each epoch and keeps the weights of the best
   validation epoch.
-- `run_feature_set(...)`: trains the three models for every seed on one input set, predicts the test period, and computes
-  the metrics.
+- `run_feature_set(...)`: trains the three models for every seed on one input set, predicts the test period at every
+  horizon, and computes the metrics overall, per horizon, and for the post-call and other days.
 - `_aggregate(...)`: mean and standard deviation of the metrics over the seeds.
 - `train_stock(...)`: runs everything for one stock and builds the result file (`data/results/<SYMBOL>.json`).
 
@@ -649,7 +768,8 @@ the month is below 1 (then the year is one less). Example: NVDA (M = 1), fiscal 
 
 **`ml/metrics.py`**
 
-- `evaluate(actual, predicted)`: RMSE, MAE, MAPE and R².
+- `evaluate(actual, predicted, reference=None)`: RMSE, MAE, MAPE and R²; with `reference` (the last known close) also the
+  direction accuracy.
 
 **`ml/run.py`**
 
@@ -707,5 +827,31 @@ the month is below 1 (then the year is one less). Example: NVDA (M = 1), fiscal 
 
 - Price rows per stock: 2,512 trading days (2016-12-01 to 2026-11-30).
 - Test period per stock: 503 trading days (last 20%).
-- Training windows per stock: 1,698. Validation windows per stock: 251.
+- Training windows per stock: 1,697. Validation windows per stock: 251.
+- Test days in the 5-day post-call window: 40 (AAPL, MSFT, TSLA) and 42 (NVDA); the other test days: 463 and 461.
+- Earnings calls: 160 (157 post-market, 3 MSFT pre-market). The first 4 calls of each company have no relative tone.
 - Raw transcript storage: about 9.4 MB (git-ignored).
+
+---
+
+## 23. Reference: result file contents
+
+Each `data/results/<SYMBOL>.json` is written by `ml/run.py` and read by the dashboard through `/api/predict`.
+
+| Field | Contents |
+| --- | --- |
+| `symbol`, `companyName`, `currency`, `generatedAt`, `framework` | Identification and the time and PyTorch version of the run. |
+| `config` | Window, hidden size, epochs, batch, learning rate, split shares, gradient clipping, base seed. |
+| `target`, `scaling` | Text description of the target (next-day return) and the scaling. |
+| `horizons`, `postCallDays`, `seeds` | `[1, 5, 20, 60]`, `5`, `[42, 43, 44, 45, 46]`. |
+| `dataPeriod`, `records`, `split` | Study period, number of trading days, and the size and dates of each segment. |
+| `history` | Every trading day: date, close and volume. |
+| `calls`, `transcriptCoverage` | Each earnings call with its date, report time, word counts and tone; coverage counts and warnings. |
+| `stats` | Annual volatility, total change, minimum and maximum close. |
+| `features.<set>.metrics` / `metricsStd` | 1-day RMSE, MAE, MAPE, R² and direction accuracy per model (mean / std over the seeds). `<set>` is `price` or `price+transcript`. |
+| `features.<set>.perSeed` | The 1-day metrics and best epoch of every seed. |
+| `features.<set>.loss` | Training and validation MSE per epoch, and the best epoch, for every model and seed. |
+| `features.<set>.horizons.<h>` | Metrics (mean and std) for each horizon `h` = 1, 5, 20, 60. |
+| `features.<set>.byDays` | 1-day metrics for the post-call days (`postCall`) and the other days (`otherDays`), with the number of days. |
+| `features.<set>.test` | Test dates, actual closes, each model's 1-day predictions, and `byHorizon` predictions (first seed). |
+
